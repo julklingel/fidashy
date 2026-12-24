@@ -1,0 +1,82 @@
+<script lang="ts">
+	import LayoutGridIcon from '@lucide/svelte/icons/layout-grid';
+	import MoonIcon from '@lucide/svelte/icons/moon';
+	import PlusIcon from '@lucide/svelte/icons/plus';
+	import SunIcon from '@lucide/svelte/icons/sun';
+	import Table2Icon from '@lucide/svelte/icons/table-2';
+	import { mode, toggleMode } from 'mode-watcher';
+	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import * as Sidebar from '#lib/components/ui/sidebar/index.ts';
+	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
+	import { useImportSession } from '#lib/features/import/session.svelte.ts';
+	import { formatCompact } from '#lib/format.ts';
+
+	const catalog = useCatalog();
+	const session = useImportSession();
+
+	const openTable = $derived(page.route.id === '/table' ? page.url.searchParams.get('name') : null);
+</script>
+
+<Sidebar.Root>
+	<Sidebar.Header class="gap-3 p-3">
+		<span class="px-1 text-base font-semibold tracking-tight">Fidashy</span>
+		<Button href={resolve('/import')} class="w-full">
+			<PlusIcon />
+			{session.files.length > 0 ? 'Continue import' : 'Import CSV'}
+		</Button>
+	</Sidebar.Header>
+	<Sidebar.Content>
+		<Sidebar.Group>
+			<Sidebar.GroupContent>
+				<Sidebar.Menu>
+					<Sidebar.MenuItem>
+						<Sidebar.MenuButton isActive={page.route.id === '/'}>
+							{#snippet child({ props })}
+								<a href={resolve('/')} {...props}><LayoutGridIcon /> Structure</a>
+							{/snippet}
+						</Sidebar.MenuButton>
+					</Sidebar.MenuItem>
+				</Sidebar.Menu>
+			</Sidebar.GroupContent>
+		</Sidebar.Group>
+		{#if catalog.tables.length > 0}
+			<Sidebar.Group>
+				<Sidebar.GroupLabel>Tables</Sidebar.GroupLabel>
+				<Sidebar.GroupContent>
+					<Sidebar.Menu>
+						{#each catalog.tables as table (table.name)}
+							<Sidebar.MenuItem>
+								<Sidebar.MenuButton isActive={openTable === table.name}>
+									{#snippet child({ props })}
+										<a
+											href="{resolve('/table')}?name={encodeURIComponent(table.name)}"
+											title={table.name}
+											{...props}
+										>
+											<Table2Icon />
+											<span class="truncate">{table.name}</span>
+											<span class="ml-auto text-xs text-muted-foreground tabular-nums">
+												{formatCompact(table.rowCount)}
+											</span>
+										</a>
+									{/snippet}
+								</Sidebar.MenuButton>
+							</Sidebar.MenuItem>
+						{/each}
+					</Sidebar.Menu>
+				</Sidebar.GroupContent>
+			</Sidebar.Group>
+		{/if}
+	</Sidebar.Content>
+	<Sidebar.Footer>
+		<Button variant="ghost" size="sm" class="justify-start" onclick={toggleMode}>
+			{#if mode.current === 'dark'}
+				<SunIcon /> Light theme
+			{:else}
+				<MoonIcon /> Dark theme
+			{/if}
+		</Button>
+	</Sidebar.Footer>
+</Sidebar.Root>

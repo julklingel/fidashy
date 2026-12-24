@@ -1,18 +1,85 @@
-# Tauri + SvelteKit + TypeScript
+# Fidashy
 
-This template should help get you started developing with Tauri, SvelteKit and TypeScript in Vite.
+A desktop app for CSV files. Drop files in, and Fidashy works out their structure, helps you merge
+them with each other or with tables you already have, and lets you browse the result. Everything
+stays on your computer.
 
-## Recommended IDE Setup
+## Development
 
-[VS Code](https://code.visualstudio.com/) + [Svelte](https://marketplace.visualstudio.com/items?itemName=svelte.svelte-vscode) + [Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) + [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer).
+You need Node.js 22.17 or later, pnpm, Rust 1.94 or later, and the
+[system dependencies of Tauri](https://v2.tauri.app/start/prerequisites/).
 
-## Optional DuckDB backend
+```sh
+pnpm install
+pnpm tauri dev      # run the app
+pnpm tauri build    # build an installer
+```
 
-DuckDB is behind a Cargo feature so it only compiles when explicitly enabled.
+The first build compiles DuckDB and Polars with optimisations and takes a while. Later builds only
+compile the app itself.
 
-- Run without DuckDB (default):
-	- `cargo tauri dev`
-- Run with DuckDB (extra compile step):
-	- `cargo tauri dev --features duckdb`
+```sh
+pnpm check                      # types and Svelte
+pnpm lint                       # formatting (pnpm format fixes it)
+pnpm test                       # frontend tests
+cd src-tauri && cargo test      # backend tests
+cd src-tauri && cargo clippy --all-targets
+```
 
-When enabled, the app creates a persistent database file at the Tauri app local data directory as `fidashy.duckdb`.
+## Architecture
+
+| Part                  | Job                                                         |
+| --------------------- | ----------------------------------------------------------- |
+| Tauri 2               | Window, file access, commands between interface and backend |
+| Polars                | Reads, checks, converts, merges and joins data              |
+| DuckDB                | Stores tables and answers paging, sorting and filtering     |
+| Svelte 5, SvelteKit 3 | Interface, as a static single-page app                      |
+| shadcn-svelte         | Components in `src/lib/components/ui`, yours to change      |
+
+```
+CSV → analysis → merge → staged Parquet file → catalog (new table)  → browse
+                                             → enrich (existing table)
+```
+
+Polars and DuckDB exchange data through Parquet files in the cache folder. That way both can stream
+data larger than memory. The folder is emptied on every start.
+
+### Backend: `src-tauri/src`
+
+Each feature is a module with the same parts:
+
+- `controller.rs` has the Tauri commands. They only move work to a background thread and call the
+  service.
+- `service.rs` has the logic and its tests. It knows nothing about Tauri.
+- `model.rs` has the types that cross the boundary to the interface.
+
+| Module     | Job                                                                    |
+| ---------- | ---------------------------------------------------------------------- |
+| `core`     | Database, staging, errors, column types, key matching. No feature code |
+| `analysis` | Reads a CSV file and finds its layout and column types                 |
+| `merge`    | Suggests and runs a merge of several files                             |
+| `enrich`   | Matches data with existing tables, appends or adds to them             |
+| `catalog`  | Lists, creates, renames and deletes tables                             |
+| `browse`   | Serves pages of rows, sorted and filtered                              |
+
+Features may use `core`, but not each other.
+
+### Frontend: `src/lib`
+
+- `api` has one typed function per command. `api/types.ts` mirrors the Rust models, so change both
+  together.
+- `features` has a folder per feature. State lives in classes with runes (`*.svelte.ts`) and is
+  shared through typed context.
+- `components/ui` comes from the shadcn-svelte CLI: `pnpm dlx shadcn-svelte add <name>`.
+
+### Rules for large data
+
+- Never send a whole table to the interface. Views are opened once and then read in pages.
+- Use the lazy API and the helpers in `core/frame.rs`, which run on the streaming engine.
+- Keep large results in `$state.raw`, so Svelte does not wrap every value.
+- Change tables only inside a transaction on `db.writer()`.
+
+## Coding agents
+
+The Svelte skills in `.claude/skills` come from
+[sveltejs/ai-tools](https://github.com/sveltejs/ai-tools). `npx skills update` refreshes them.

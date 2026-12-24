@@ -1,24 +1,67 @@
-mod db;
+mod analysis;
+mod browse;
+mod catalog;
+mod core;
+mod enrich;
+mod merge;
 
-#[macro_use]
-pub mod commands;
-pub mod csv_ingestion;
-pub mod sample;
+use std::sync::Arc;
 
+use tauri::Manager;
+
+use crate::browse::Views;
+use crate::core::error::AppResult;
+use crate::core::{AppState, database::Database, staging::Staging};
+
+const DATABASE_FILE: &str = "fidashy.duckdb";
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let builder = tauri::Builder::default()
-        .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_dialog::init());
-
-    let builder = builder.setup(|app| {
-        db::setup_duckdb(app).map_err(std::io::Error::other)?;
-        Ok(())
-    });
-
-    builder
-        .invoke_handler(get_commands!())
+    tauri::Builder::default()
+        // DuckDB allows one process per database file, so a second start shows the open window.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            app.manage(open_state(app)?);
+            app.manage(Views::default());
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            analysis::controller::analyze_file,
+            analysis::controller::discard_datasets,
+            merge::controller::suggest_merge,
+            merge::controller::check_merge,
+            merge::controller::merge_datasets,
+            enrich::controller::match_tables,
+            enrich::controller::check_enrich,
+            enrich::controller::append_to_table,
+            enrich::controller::enrich_table,
+            catalog::controller::list_tables,
+            catalog::controller::create_table,
+            catalog::controller::rename_table,
+            catalog::controller::drop_table,
+            browse::controller::open_view,
+            browse::controller::fetch_rows,
+            browse::controller::close_view,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+fn open_state(app: &tauri::App) -> AppResult<AppState> {
+    let folder = |path: tauri::Result<std::path::PathBuf>| {
+        path.map_err(|error| core::error::AppError::Internal(error.to_string()))
+    };
+    let data = folder(app.path().app_local_data_dir())?;
+    let cache = folder(app.path().app_cache_dir())?;
+    std::fs::create_dir_all(&data)?;
+    Ok(AppState {
+        db: Arc::new(Database::open(&data.join(DATABASE_FILE))?),
+        staging: Arc::new(Staging::open(&cache.join("staging"))?),
+    })
 }
