@@ -1,6 +1,6 @@
 use tauri::State;
 
-use super::model::{EnrichPlan, Outcome, TableMatch};
+use super::model::{AppendCheck, AppendPlan, EnrichPlan, Outcome, TableMatch};
 use super::service;
 use crate::core::{AppState, error::AppResult, matching::JoinCheck, run_blocking};
 
@@ -28,15 +28,18 @@ pub async fn check_enrich(
         .await
 }
 
-/// Adds the rows of a dataset to the end of a table.
+/// Predicts how many rows of a dataset are new to a table.
 #[tauri::command]
-pub async fn append_to_table(
-    state: State<'_, AppState>,
-    dataset_id: String,
-    table: String,
-) -> AppResult<Outcome> {
+pub async fn check_append(state: State<'_, AppState>, plan: AppendPlan) -> AppResult<AppendCheck> {
     let state = state.inner().clone();
-    run_blocking(move || service::append(&state, &dataset_id, &table)).await
+    run_blocking(move || service::check_append(&state, &plan)).await
+}
+
+/// Adds the rows of a dataset to the end of a table, all of them or only new ones.
+#[tauri::command]
+pub async fn append_to_table(state: State<'_, AppState>, plan: AppendPlan) -> AppResult<Outcome> {
+    let state = state.inner().clone();
+    run_blocking(move || service::append(&state, &plan)).await
 }
 
 /// Matches rows on a key and adds values from the dataset to them.

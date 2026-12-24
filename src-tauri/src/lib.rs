@@ -39,6 +39,7 @@ pub fn run() {
             merge::controller::merge_datasets,
             enrich::controller::match_tables,
             enrich::controller::check_enrich,
+            enrich::controller::check_append,
             enrich::controller::append_to_table,
             enrich::controller::enrich_table,
             catalog::controller::list_tables,

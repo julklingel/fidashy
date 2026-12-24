@@ -35,6 +35,27 @@ pub enum Suggestion {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct AppendPlan {
+    pub dataset_id: String,
+    pub table: String,
+    /// Leaves out rows that the table already has, and rows repeated in the dataset.
+    pub only_new: bool,
+    /// Table columns that decide whether two rows are the same. All shared columns if missing.
+    pub compare: Option<Vec<String>>,
+}
+
+/// What appending only new rows would do. The last three add up to `rows`.
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppendCheck {
+    pub rows: u64,
+    pub new_rows: u64,
+    pub already_in_table: u64,
+    pub repeated_in_dataset: u64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct EnrichPlan {
     pub dataset_id: String,
     pub table: String,
@@ -62,5 +83,7 @@ pub struct Outcome {
     pub table: String,
     pub row_count: u64,
     pub rows_added: u64,
+    /// Rows of the dataset that were left out because they are not new.
+    pub rows_skipped: u64,
     pub columns_added: u64,
 }

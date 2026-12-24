@@ -2,13 +2,19 @@ import {
 	catalog,
 	enrich,
 	messageOf,
+	type AppendCheck,
+	type AppendPlan,
 	type Dataset,
+	type EnrichOutcome,
 	type JoinCheck,
 	type SharedValues,
 	type TableMatch
 } from '#lib/api/index.ts';
 
 export type Destination = 'new' | 'append' | 'enrich';
+
+/** What makes a row a duplicate: all shared columns, or only chosen ones. */
+export type CompareBy = 'all' | 'chosen';
 
 /** A dataset that is ready to be saved, and where it should go. */
 export class Output {
@@ -18,6 +24,13 @@ export class Output {
 	matches = $state.raw<TableMatch[]>([]);
 	loading = $state(false);
 	table = $state('');
+
+	// Adding rows to an existing table
+	onlyNew = $state(false);
+	compareBy = $state<CompareBy>('all');
+	compareColumns = $state<string[]>([]);
+	appendCheck = $state.raw<AppendCheck | null>(null);
+	checkingAppend = $state(false);
 
 	// Matching rows of an existing table
 	tableKey = $state('');
@@ -30,6 +43,8 @@ export class Output {
 	saving = $state(false);
 	saved = $state(false);
 	error = $state<string | null>(null);
+	/** What saving to an existing table changed. */
+	outcome = $state.raw<EnrichOutcome | null>(null);
 
 	readonly match = $derived(this.matches.find((match) => match.table === this.table));
 	/** The best table, if one fits well enough to recommend it. */
@@ -46,19 +61,32 @@ export class Output {
 			(column) => column.combinedType !== column.tableType
 		);
 	});
+	/** Whether there is anything to recognize known rows by. */
+	readonly canCompare = $derived(
+		(this.match?.sharedColumns.length ?? 0) > 0 &&
+			(this.compareBy === 'all' || this.compareColumns.length > 0)
+	);
+	readonly #appendPlan = $derived.by<AppendPlan>(() => ({
+		datasetId: this.dataset.id,
+		table: this.table,
+		onlyNew: this.onlyNew,
+		compare: this.compareBy === 'chosen' ? this.compareColumns : undefined
+	}));
 	/** The table that holds the data after saving. */
 	readonly target = $derived(this.destination === 'new' ? this.name.trim() : this.table);
 	readonly complete = $derived(
 		this.destination === 'new'
 			? this.name.trim() !== ''
 			: this.table !== '' &&
-					(this.destination === 'append' ||
-						(this.tableKey !== '' &&
+					(this.destination === 'append'
+						? !this.onlyNew || this.canCompare
+						: this.tableKey !== '' &&
 							this.datasetKey !== '' &&
-							(this.newColumns.length > 0 || this.sharedValues !== 'keep' || this.addUnmatched)))
+							(this.newColumns.length > 0 || this.sharedValues !== 'keep' || this.addUnmatched))
 	);
 
 	#request = 0;
+	#appendRequest = 0;
 
 	constructor(
 		readonly dataset: Dataset,
@@ -80,9 +108,22 @@ export class Output {
 		}
 	}
 
+	setDestination(destination: Destination) {
+		this.destination = destination;
+		void this.#countNewRows();
+	}
+
 	setTable(table: string) {
 		this.table = table;
 		const key = this.match?.keys[0];
+		const shared = this.match?.sharedColumns ?? [];
+		const identifier =
+			shared.find((c) => c.tableColumn === key?.left && c.datasetColumn === key.right) ??
+			shared.find((c) =>
+				this.dataset.columns.some((d) => d.name === c.datasetColumn && d.likelyKey)
+			);
+		this.compareColumns = identifier ? [identifier.tableColumn] : [];
+		void this.#countNewRows();
 		this.setKeys(key?.left ?? '', key?.right ?? '');
 	}
 
@@ -93,6 +134,16 @@ export class Output {
 		void this.#countMatches();
 	}
 
+	setCompareBy(compareBy: CompareBy) {
+		this.compareBy = compareBy;
+		void this.#countNewRows();
+	}
+
+	setCompareColumns(columns: string[]) {
+		this.compareColumns = columns;
+		void this.#countNewRows();
+	}
+
 	async save() {
 		this.saving = true;
 		this.error = null;
@@ -100,9 +151,9 @@ export class Output {
 			if (this.destination === 'new') {
 				await catalog.create(this.dataset.id, this.name);
 			} else if (this.destination === 'append') {
-				await enrich.append(this.dataset.id, this.table);
+				this.outcome = await enrich.append(this.#appendPlan);
 			} else {
-				await enrich.run({
+				this.outcome = await enrich.run({
 					datasetId: this.dataset.id,
 					table: this.table,
 					tableKey: this.tableKey,
@@ -117,6 +168,21 @@ export class Output {
 			this.error = messageOf(error);
 		} finally {
 			this.saving = false;
+		}
+	}
+
+	async #countNewRows() {
+		const request = ++this.#appendRequest;
+		this.appendCheck = null;
+		this.checkingAppend = this.destination === 'append' && this.table !== '' && this.canCompare;
+		if (!this.checkingAppend) return;
+		try {
+			const check = await enrich.checkAppend(this.#appendPlan);
+			if (request === this.#appendRequest) this.appendCheck = check;
+		} catch (error) {
+			if (request === this.#appendRequest) this.error = messageOf(error);
+		} finally {
+			if (request === this.#appendRequest) this.checkingAppend = false;
 		}
 	}
 

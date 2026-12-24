@@ -94,16 +94,16 @@ export class ImportSession {
 		this.step = this.step === 'save' && this.combination ? 'combine' : 'files';
 	}
 
-	/** Saves everything that is not saved yet. Returns the tables if all of it worked. */
-	async finish(): Promise<string[] | null> {
+	/** Saves everything that is not saved yet. Returns the finished outputs if all of it worked. */
+	async finish(): Promise<Output[] | null> {
 		for (const output of this.outputs) {
 			if (!output.saved) await output.save();
 		}
 		await this.catalog.refresh();
 		if (!this.outputs.every((output) => output.saved)) return null;
-		const tables = this.outputs.map((output) => output.target);
+		const saved = this.outputs;
 		this.reset();
-		return tables;
+		return saved;
 	}
 
 	reset() {

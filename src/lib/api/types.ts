@@ -109,6 +109,21 @@ export interface TableMatch {
 	suggestion: 'none' | 'append' | 'enrich';
 }
 
+export interface AppendPlan {
+	datasetId: string;
+	table: string;
+	onlyNew: boolean;
+	/** Table columns that decide whether two rows are the same. All shared columns if missing. */
+	compare?: string[];
+}
+
+export interface AppendCheck {
+	rows: number;
+	newRows: number;
+	alreadyInTable: number;
+	repeatedInDataset: number;
+}
+
 export type SharedValues = 'keep' | 'fillEmpty' | 'overwrite';
 
 export interface EnrichPlan {
@@ -125,6 +140,7 @@ export interface EnrichOutcome {
 	table: string;
 	rowCount: number;
 	rowsAdded: number;
+	rowsSkipped: number;
 	columnsAdded: number;
 }
 

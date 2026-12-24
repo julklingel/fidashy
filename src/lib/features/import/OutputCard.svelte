@@ -9,7 +9,8 @@
 	import { Spinner } from '#lib/components/ui/spinner/index.ts';
 	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
 	import { columnTypes } from '#lib/features/catalog/column-type.ts';
-	import { count } from '#lib/format.ts';
+	import { count, formatNumber } from '#lib/format.ts';
+	import AppendOptions from './AppendOptions.svelte';
 	import DatasetPreview from './DatasetPreview.svelte';
 	import EnrichOptions from './EnrichOptions.svelte';
 	import OptionCard from './OptionCard.svelte';
@@ -21,6 +22,11 @@
 	const catalog = useCatalog();
 	const hasTables = $derived(catalog.tables.length > 0);
 	const suggestion = $derived(output.suggested);
+	const savedDetail = $derived(
+		output.outcome?.rowsSkipped
+			? `, ${count(output.outcome.rowsAdded, 'row')} added, ${formatNumber(output.outcome.rowsSkipped)} skipped`
+			: ''
+	);
 </script>
 
 <article class="overflow-hidden rounded-lg border bg-card">
@@ -35,7 +41,7 @@
 			<Spinner class="text-muted-foreground" />
 		{:else if output.saved}
 			<span class="flex items-center gap-1 text-xs font-medium text-primary">
-				<CheckIcon class="size-3.5" /> Saved to {output.target}
+				<CheckIcon class="size-3.5" /> Saved to {output.target}{savedDetail}
 			</span>
 		{/if}
 	</header>
@@ -45,7 +51,7 @@
 			<RadioGroup.Root
 				class="grid grid-cols-1 gap-3 lg:grid-cols-3"
 				aria-label="Where to save {output.dataset.name}"
-				bind:value={output.destination}
+				bind:value={() => output.destination, (destination) => output.setDestination(destination)}
 			>
 				<OptionCard value="new" title="New table" description="Saves the data on its own.">
 					{#snippet icon()}<CopyPlusIcon class="size-3.5" />{/snippet}
@@ -109,19 +115,7 @@
 				{#if output.destination === 'enrich'}
 					<EnrichOptions {output} tableColumns={catalog.get(output.table)?.columns ?? []} />
 				{:else if output.match}
-					<p class="text-xs text-muted-foreground">
-						{#if output.match.sharedColumns.length === 0}
-							<span class="text-warning">
-								The table and the file have no columns in common, so every new row will be empty in
-								the existing columns.
-							</span>
-						{:else}
-							{count(output.match.sharedColumns.length, 'column')} will be filled.
-						{/if}
-						{#if output.match.newColumns.length > 0}
-							New columns: {output.match.newColumns.join(', ')}.
-						{/if}
-					</p>
+					<AppendOptions {output} match={output.match} />
 				{/if}
 
 				{#if output.widened.length > 0}

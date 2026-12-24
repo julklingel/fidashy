@@ -8,6 +8,7 @@
 	import FilesStep from '#lib/features/import/FilesStep.svelte';
 	import OutputCard from '#lib/features/import/OutputCard.svelte';
 	import { useImportSession } from '#lib/features/import/session.svelte.ts';
+	import { count } from '#lib/format.ts';
 	import PageHeader from '#lib/features/shell/PageHeader.svelte';
 
 	const session = useImportSession();
@@ -25,14 +26,22 @@
 	}
 
 	async function finish() {
-		const tables = await session.finish();
-		if (!tables) return;
+		const outputs = await session.finish();
+		if (!outputs) return;
+		const tables = outputs.map((output) => output.target);
+		const total = (key: 'rowsAdded' | 'rowsSkipped') =>
+			outputs.reduce((sum, output) => sum + (output.outcome?.[key] ?? 0), 0);
+		const skipped = total('rowsSkipped');
+		const description =
+			skipped > 0
+				? `${count(total('rowsAdded'), 'row')} added, ${count(skipped, 'duplicate')} skipped`
+				: undefined;
 		const [table] = tables;
 		if (table && new Set(tables).size === 1) {
-			toast.success(`Saved to “${table}”`);
+			toast.success(`Saved to “${table}”`, { description });
 			await goto(`${resolve('/table')}?name=${encodeURIComponent(table)}`);
 		} else {
-			toast.success(`Saved to ${tables.length} tables`);
+			toast.success(`Saved to ${tables.length} tables`, { description });
 			await goto(resolve('/'));
 		}
 	}

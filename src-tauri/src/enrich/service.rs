@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use duckdb::Connection;
 use polars::prelude::*;
 
@@ -79,9 +81,10 @@ fn match_table(
     let keys = find_keys(state, connection, dataset, table, &columns)?;
     let similar = shared_columns.len() as f64 >= dataset.columns.len() as f64 * APPEND_THRESHOLD;
     let linked = keys.first().is_some_and(|key| key.unique && key.overlap >= KEY_OVERLAP);
+    // The key itself is nothing new, even if the table has it under another name.
+    let adds_columns = new_columns.iter().any(|name| keys.first().is_none_or(|k| k.right != *name));
     let suggestion = match (linked, similar) {
-        // Known rows with nothing new to add would only become duplicates when appended.
-        (true, _) if !new_columns.is_empty() || similar => Suggestion::Enrich,
+        (true, _) if adds_columns => Suggestion::Enrich,
         (_, true) => Suggestion::Append,
         _ => Suggestion::None,
     };
@@ -151,8 +154,35 @@ pub fn check(
     )
 }
 
-pub fn append(state: &AppState, dataset_id: &str, table: &str) -> AppResult<Outcome> {
-    let dataset = state.staging.get(dataset_id)?;
+/// Counts what `append` would add if it only takes new rows.
+pub fn check_append(state: &AppState, plan: &AppendPlan) -> AppResult<AppendCheck> {
+    let dataset = state.staging.get(&plan.dataset_id)?;
+    let connection = state.db.reader()?;
+    let targets = targets(&database::table_columns(&connection, &plan.table)?, &dataset, None);
+    let comparison = Comparison::new(&targets, plan.compare.as_deref())?;
+    let known = state.staging.temp_file("parquet");
+    database::export(&connection, &plan.table, &comparison.table_columns(), &known)?;
+
+    const ROWS: &str = "__fidashy_rows";
+    let counts = comparison
+        .unknown_rows(&dataset, &known)?
+        .group_by(comparison.identity())
+        .agg([len().alias(ROWS)])
+        .select([len().alias("new"), column(ROWS).sum().alias("unknown")]);
+    let counts = frame::collect(counts)?;
+    let new_rows = frame::number(&counts, "new")?;
+    let unknown = frame::number(&counts, "unknown")?;
+    Ok(AppendCheck {
+        rows: dataset.row_count,
+        new_rows,
+        already_in_table: dataset.row_count - unknown,
+        repeated_in_dataset: unknown - new_rows,
+    })
+}
+
+pub fn append(state: &AppState, plan: &AppendPlan) -> AppResult<Outcome> {
+    let dataset = state.staging.get(&plan.dataset_id)?;
+    let table = plan.table.as_str();
     let mut connection = state.db.writer();
     let columns = database::table_columns(&connection, table)?;
     let before = database::row_count(&connection, table)?;
@@ -160,8 +190,34 @@ pub fn append(state: &AppState, dataset_id: &str, table: &str) -> AppResult<Outc
     let incoming: Vec<_> = targets.iter().filter(|t| t.in_dataset.is_some()).collect();
 
     let aligned = state.staging.temp_file("parquet");
-    let selection: Vec<_> = incoming.iter().map(|target| from_dataset(target)).collect();
-    frame::sink(frame::scan(&dataset.path)?.select(selection), &aligned)?;
+    if plan.only_new {
+        let comparison = Comparison::new(&targets, plan.compare.as_deref())?;
+        let known = state.staging.temp_file("parquet");
+        database::export(&connection, table, &comparison.table_columns(), &known)?;
+        let new = comparison
+            .unknown_rows(&dataset, &known)?
+            .unique_stable_generic(Some(comparison.identity()), UniqueKeepStrategy::First);
+        frame::sink(
+            new.select(incoming.iter().map(|t| column(&t.name)).collect::<Vec<_>>()),
+            &aligned,
+        )?;
+    } else {
+        let selection: Vec<_> = incoming.iter().map(|target| from_dataset(target)).collect();
+        frame::sink(frame::scan(&dataset.path)?.select(selection), &aligned)?;
+    }
+    let rows = frame::collect(frame::scan(&aligned)?.select([len().alias("rows")]))?;
+    let rows_added = frame::number(&rows, "rows")?;
+    let rows_skipped = dataset.row_count - rows_added;
+    if rows_added == 0 {
+        // Without new rows there is no reason to change the columns either.
+        return Ok(Outcome {
+            table: table.to_string(),
+            row_count: before,
+            rows_added,
+            rows_skipped,
+            columns_added: 0,
+        });
+    }
 
     let table_name = format!("main.{}", quote(table));
     let transaction = connection.transaction()?;
@@ -193,10 +249,107 @@ pub fn append(state: &AppState, dataset_id: &str, table: &str) -> AppResult<Outc
 
     Ok(Outcome {
         table: table.to_string(),
-        row_count: before + dataset.row_count,
-        rows_added: dataset.row_count,
+        row_count: before + rows_added,
+        rows_added,
+        rows_skipped,
         columns_added,
     })
+}
+
+/// Decides which rows of a dataset are new to a table.
+struct Comparison<'a> {
+    /// Every column the dataset fills.
+    incoming: Vec<&'a Target>,
+    /// The shared columns that are compared with the table.
+    compared: Vec<&'a Target>,
+    chosen: bool,
+}
+
+impl<'a> Comparison<'a> {
+    /// Set for rows without any value to compare, which makes each of them different.
+    const UNIDENTIFIED: &'static str = "__fidashy_unidentified";
+
+    /// Compares the named table columns, or all that the table and the dataset share.
+    fn new(targets: &'a [Target], chosen: Option<&[String]>) -> AppResult<Self> {
+        let incoming: Vec<_> = targets.iter().filter(|t| t.in_dataset.is_some()).collect();
+        let shared = || incoming.iter().copied().filter(|t| t.in_table.is_some());
+        let compared: Vec<_> = match chosen {
+            None => shared().collect(),
+            Some(names) => names
+                .iter()
+                .map(|name| {
+                    shared().find(|t| t.name == *name).ok_or_else(|| {
+                        AppError::Invalid(format!(
+                            "“{name}” cannot be compared, because it is not in both the table and the file."
+                        ))
+                    })
+                })
+                .collect::<AppResult<_>>()?,
+        };
+        if compared.is_empty() {
+            return Err(AppError::Invalid(
+                "Finding new rows needs at least one column that is in both the table and the file."
+                    .into(),
+            ));
+        }
+        Ok(Self { incoming, compared, chosen: chosen.is_some() })
+    }
+
+    fn table_columns(&self) -> Vec<TableColumn> {
+        self.compared.iter().filter_map(|target| target.in_table.clone()).collect()
+    }
+
+    /// The dataset under the names and types of the table, without the rows found in `known`, an
+    /// export of `table_columns`.
+    fn unknown_rows(&self, dataset: &Dataset, known: &Path) -> AppResult<LazyFrame> {
+        const INDEX: &str = "__fidashy_index";
+        let no_index = || lit(NULL).cast(DataType::UInt64);
+        let incoming = frame::scan(&dataset.path)?
+            .select(self.incoming.iter().map(|target| from_dataset(target)).collect::<Vec<_>>());
+        // A row with an empty key could be anything. Dropping it might lose data.
+        let incoming = if self.chosen {
+            let empty = self
+                .compared
+                .iter()
+                .map(|target| column(&target.name).is_null())
+                .reduce(Expr::and)
+                .unwrap_or_else(|| lit(false));
+            incoming.with_row_index(INDEX, None).with_columns([when(empty)
+                .then(column(INDEX).cast(DataType::UInt64))
+                .otherwise(no_index())
+                .alias(Self::UNIDENTIFIED)])
+        } else {
+            incoming.with_columns([no_index().alias(Self::UNIDENTIFIED)])
+        };
+        let known = frame::scan(known)?.select(
+            self.compared
+                .iter()
+                .map(|target| column(&target.name).cast(target.kind.to_polars()))
+                .chain([no_index().alias(Self::UNIDENTIFIED)])
+                .collect::<Vec<_>>(),
+        );
+        let on = Self::names(&self.compared);
+        Ok(incoming
+            .join_builder()
+            .with(known)
+            .left_on(&on)
+            .right_on(&on)
+            .how(JoinType::Anti)
+            // Two empty values are the same value here.
+            .join_nulls(true)
+            .maintain_order(MaintainOrderJoin::Left)
+            .finish())
+    }
+
+    /// The columns that make two rows of the dataset the same. Unless columns were chosen, that
+    /// includes the ones the table does not have, so that no value gets lost.
+    fn identity(&self) -> Vec<Expr> {
+        Self::names(if self.chosen { &self.compared } else { &self.incoming })
+    }
+
+    fn names(targets: &[&Target]) -> Vec<Expr> {
+        targets.iter().map(|t| column(&t.name)).chain([column(Self::UNIDENTIFIED)]).collect()
+    }
 }
 
 pub fn enrich(state: &AppState, plan: &EnrichPlan) -> AppResult<Outcome> {
@@ -311,6 +464,7 @@ pub fn enrich(state: &AppState, plan: &EnrichPlan) -> AppResult<Outcome> {
         table: plan.table.clone(),
         row_count,
         rows_added: row_count - before,
+        rows_skipped: 0,
         columns_added: targets.iter().filter(|t| t.in_table.is_none()).count() as u64,
     })
 }
@@ -422,6 +576,34 @@ mod tests {
             .collect()
     }
 
+    fn every(dataset_id: &str) -> AppendPlan {
+        AppendPlan {
+            dataset_id: dataset_id.into(),
+            table: "people".into(),
+            only_new: false,
+            compare: None,
+        }
+    }
+
+    fn only_new(dataset_id: &str, compare: Option<&[&str]>) -> AppendPlan {
+        AppendPlan {
+            only_new: true,
+            compare: compare.map(|names| names.iter().map(|name| name.to_string()).collect()),
+            ..every(dataset_id)
+        }
+    }
+
+    /// Runs the check and the append, and makes sure that they agree.
+    /// Returns the rows that are new, already there and repeated.
+    fn append_new(state: &AppState, plan: &AppendPlan) -> (u64, u64, u64) {
+        let check = check_append(state, plan).unwrap();
+        let outcome = append(state, plan).unwrap();
+        assert_eq!(outcome.rows_added, check.new_rows);
+        assert_eq!(outcome.rows_skipped, check.already_in_table + check.repeated_in_dataset);
+        assert_eq!(outcome.row_count, table(state).len() as u64);
+        (check.new_rows, check.already_in_table, check.repeated_in_dataset)
+    }
+
     fn plan(dataset_id: &str) -> EnrichPlan {
         EnrichPlan {
             dataset_id: dataset_id.into(),
@@ -491,7 +673,7 @@ mod tests {
     fn appends_with_new_columns_and_wider_types() {
         let (state, dir) = setup();
         let id = stage(&state, &dir, "ID,city,age\nx4,Rome,41\n");
-        let outcome = append(&state, &id, "people").unwrap();
+        let outcome = append(&state, &every(&id)).unwrap();
         assert_eq!((outcome.row_count, outcome.rows_added, outcome.columns_added), (4, 1, 1));
         assert_eq!(
             table(&state),
@@ -528,8 +710,64 @@ mod tests {
         let (state, dir) = testing::state();
         state.db.writer().execute_batch("CREATE TABLE people AS SELECT 1::TINYINT AS id").unwrap();
         let id = stage(&state, &dir, "id,extra\n5000,1\n");
-        assert!(append(&state, &id, "people").is_err());
+        assert!(append(&state, &every(&id)).is_err());
         assert_eq!(table(&state), ["1"]);
         assert!(!state.staging.get(&id).unwrap().preview.is_empty());
+    }
+
+    #[test]
+    fn appends_only_rows_that_differ_somewhere() {
+        let (state, dir) = setup();
+        // Known rows with and without a gap, a changed row, and a new row that appears twice.
+        let content = "City,ID,name\n,2,ben\nOslo,9,ida\nRome,3,cem\nParis,3,cem\nOslo,9,ida\n";
+        let id = stage(&state, &dir, content);
+        assert_eq!(append_new(&state, &only_new(&id, None)), (2, 2, 1));
+        assert_eq!(
+            table(&state),
+            ["1|anna|Berlin", "2|ben|∅", "3|cem|Paris", "9|ida|Oslo", "3|cem|Rome"]
+        );
+        assert_eq!(append_new(&state, &only_new(&id, None)), (0, 5, 0));
+    }
+
+    #[test]
+    fn appends_only_rows_with_new_keys() {
+        let (state, dir) = setup();
+        // Rows without an id cannot be recognized, so all of them are added.
+        let content = "id,name,city\n3,cem,Rome\n,x,\n9,ida,Oslo\n9,ida,Bonn\n,x,\n";
+        let id = stage(&state, &dir, content);
+        assert_eq!(append_new(&state, &only_new(&id, Some(&["id"]))), (3, 1, 1));
+        assert_eq!(table(&state)[3..], ["∅|x|∅", "9|ida|Oslo", "∅|x|∅"]);
+        // With two columns, a gap in one of them is compared like a value.
+        let id = stage(&state, &dir, "id,name\n,x\n,y\n9,ida\n9,x\n");
+        assert_eq!(append_new(&state, &only_new(&id, Some(&["id", "name"]))), (2, 2, 0));
+    }
+
+    #[test]
+    fn compares_across_types_and_keeps_values_of_new_columns() {
+        let (state, dir) = setup();
+        // “x4” turns the id into text. The two rows for it only differ in the new column.
+        let id = stage(&state, &dir, "id,name,age\n1,anna,30\nx4,dora,41\nx4,dora,42\n");
+        assert_eq!(append_new(&state, &only_new(&id, None)), (2, 1, 0));
+        assert_eq!(table(&state)[3..], ["x4|dora|∅|41", "x4|dora|∅|42"]);
+    }
+
+    #[test]
+    fn nothing_new_leaves_the_table_alone() {
+        let (state, dir) = setup();
+        let id = stage(&state, &dir, "id,name,age\n1,anna,30\n");
+        assert_eq!(append_new(&state, &only_new(&id, None)), (0, 1, 0));
+        assert_eq!(table(&state), ["1|anna|Berlin", "2|ben|∅", "3|cem|Paris"]);
+
+        assert!(append(&state, &only_new(&id, Some(&["age"]))).is_err());
+        assert!(append(&state, &only_new(&id, Some(&[]))).is_err());
+        let id = stage(&state, &dir, "color\nred\n");
+        assert!(check_append(&state, &only_new(&id, None)).is_err());
+    }
+
+    #[test]
+    fn suggests_appending_a_newer_version_of_the_same_data() {
+        let (state, dir) = setup();
+        let id = stage(&state, &dir, "id,name,city\n2,ben,\n3,cem,Paris\n4,dora,Rome\n");
+        assert_eq!(match_tables(&state, &id).unwrap()[0].suggestion, Suggestion::Append);
     }
 }

@@ -1,6 +1,8 @@
 import { call } from './client.ts';
 import type {
 	Analysis,
+	AppendCheck,
+	AppendPlan,
 	Dataset,
 	EnrichOutcome,
 	EnrichPlan,
@@ -36,8 +38,8 @@ export const enrich = {
 	matchTables: (datasetId: string) => call<TableMatch[]>('match_tables', { datasetId }),
 	check: (datasetId: string, table: string, tableKey: string, datasetKey: string) =>
 		call<JoinCheck>('check_enrich', { datasetId, table, tableKey, datasetKey }),
-	append: (datasetId: string, table: string) =>
-		call<EnrichOutcome>('append_to_table', { datasetId, table }),
+	checkAppend: (plan: AppendPlan) => call<AppendCheck>('check_append', { plan }),
+	append: (plan: AppendPlan) => call<EnrichOutcome>('append_to_table', { plan }),
 	run: (plan: EnrichPlan) => call<EnrichOutcome>('enrich_table', { plan })
 };
 
