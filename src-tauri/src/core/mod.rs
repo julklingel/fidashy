@@ -1,10 +1,12 @@
 //! Building blocks shared by every feature. Nothing in here knows about a specific feature.
 
 pub mod columns;
+pub mod convert;
 pub mod database;
 pub mod duplicates;
 pub mod error;
 pub mod frame;
+pub mod linked;
 pub mod matching;
 pub mod staging;
 
@@ -40,7 +42,8 @@ pub mod testing {
     pub fn state() -> (AppState, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
         let state = AppState {
-            db: Arc::new(Database::open(&dir.path().join("test.duckdb")).unwrap()),
+            // The file name matters, because DuckDB derives the name of the database from it.
+            db: Arc::new(Database::open(&dir.path().join(crate::DATABASE_FILE)).unwrap()),
             staging: Arc::new(Staging::open(&dir.path().join("staging")).unwrap()),
         };
         (state, dir)
