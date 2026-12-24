@@ -53,7 +53,7 @@
 				<span class="min-w-0 truncate" data-selectable title={column.name}>{column.name}</span>
 				{#if isShared}
 					<span
-						class="size-1.5 shrink-0 rounded-full bg-primary"
+						class="size-1.5 shrink-0 rounded-full bg-primary-strong"
 						title="Other tables have this column too"
 					></span>
 				{/if}
