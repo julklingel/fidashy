@@ -5,7 +5,7 @@ description = "Local-first CSV analyzer: import, merge and enrich tables"
 authors = ["Jul Klingel"]
 license = "MIT"
 edition = "2024"
-rust-version = "1.94"
+rust-version = "1.95"
 
 [lib]
 # The `_lib` suffix keeps the library name from clashing with the binary on Windows,

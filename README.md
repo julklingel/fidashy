@@ -6,7 +6,7 @@ stays on your computer.
 
 ## Development
 
-You need Node.js 22.17 or later, pnpm, Rust 1.94 or later, and the
+You need Node.js 22.17 or later, pnpm, Rust 1.95 or later (`rustup update stable`), and the
 [system dependencies of Tauri](https://v2.tauri.app/start/prerequisites/).
 
 ```sh
