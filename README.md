@@ -53,16 +53,33 @@ Each feature is a module with the same parts:
 - `service.rs` has the logic and its tests. It knows nothing about Tauri.
 - `model.rs` has the types that cross the boundary to the interface.
 
-| Module     | Job                                                                        |
-| ---------- | -------------------------------------------------------------------------- |
-| `core`     | Database, staging, column types, key matching, duplicates. No feature code |
-| `analysis` | Reads a CSV file and finds its layout and column types                     |
-| `merge`    | Suggests and runs a merge of several files                                 |
-| `enrich`   | Appends all or only new rows to a table, or matches rows on a key          |
-| `catalog`  | Lists, creates, renames and deletes tables                                 |
-| `browse`   | Serves pages of rows, sorted and filtered                                  |
+| Module      | Job                                                                                       |
+| ----------- | ----------------------------------------------------------------------------------------- |
+| `core`      | Database, staging, column types, key matching, duplicates, linked tables. No feature code |
+| `analysis`  | Reads a CSV file and finds its layout and column types                                    |
+| `merge`     | Suggests and runs a merge of several files                                                |
+| `enrich`    | Appends all or only new rows to a table, or matches rows on a key                         |
+| `catalog`   | Lists, creates, renames, deletes and positions tables                                     |
+| `structure` | Deletes columns and changes their type                                                    |
+| `link`      | Creates linked tables and changes their links                                             |
+| `browse`    | Serves pages of rows, sorted and filtered                                                 |
 
 Features may use `core`, but not each other.
+
+### Linked tables
+
+A linked table shows the rows of several source tables under common columns, such as `cost` in one
+shop and `price` in another as `value`. It stores no rows: it is a DuckDB view, so new rows in a
+source appear at once and nothing has to be copied.
+
+- The definition lives in the `meta` schema (`core/schema.sql`): sources, columns, and which source
+  column fills which linked column. The view is generated from it and never edited by hand.
+- Any code that changes the structure of a table calls `linked::sync` in the same transaction. Links
+  to deleted columns disappear, types follow, and names are updated. A change that would leave a
+  linked table empty fails as a whole.
+- Values that do not fit a chosen type are empty in the view, so they can never break it.
+- Sources have to be stored tables. Linked tables cannot read from each other, which rules out circles.
+- `browse` reads the sources directly, because views have no row ids to page by.
 
 ### Frontend: `src/lib`
 

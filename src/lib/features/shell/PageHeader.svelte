@@ -13,9 +13,9 @@
 
 <header class="flex h-12 shrink-0 items-center gap-2 border-b px-3">
 	<Sidebar.Trigger />
-	<h1 class="min-w-0 truncate font-medium">{title}</h1>
+	<h1 class="max-w-2/3 shrink-0 truncate font-medium">{title}</h1>
 	{#if detail}
-		<span class="shrink-0 text-xs text-muted-foreground tabular-nums">{detail}</span>
+		<span class="min-w-0 truncate text-xs text-muted-foreground tabular-nums">{detail}</span>
 	{/if}
 	<div class="ml-auto flex shrink-0 items-center gap-2">{@render actions?.()}</div>
 </header>

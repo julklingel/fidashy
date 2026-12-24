@@ -1,5 +1,6 @@
 <script lang="ts">
 	import LayoutGridIcon from '@lucide/svelte/icons/layout-grid';
+	import Link2Icon from '@lucide/svelte/icons/link-2';
 	import MoonIcon from '@lucide/svelte/icons/moon';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import SunIcon from '@lucide/svelte/icons/sun';
@@ -55,7 +56,7 @@
 											title={table.name}
 											{...props}
 										>
-											<Table2Icon />
+											{#if table.linked}<Link2Icon />{:else}<Table2Icon />{/if}
 											<span class="truncate">{table.name}</span>
 											<span class="ml-auto text-xs text-muted-foreground tabular-nums">
 												{formatCompact(table.rowCount)}

@@ -5,7 +5,7 @@
 	import { Spinner } from '#lib/components/ui/spinner/index.ts';
 	import TableMenu from '#lib/features/catalog/TableMenu.svelte';
 	import PageHeader from '#lib/features/shell/PageHeader.svelte';
-	import { count, formatNumber } from '#lib/format.ts';
+	import { count, formatNumber, quoted } from '#lib/format.ts';
 	import DataGrid from './DataGrid.svelte';
 	import FilterBar from './FilterBar.svelte';
 	import { TableView } from './table-view.svelte.ts';
@@ -17,10 +17,13 @@
 	const view = new TableView(table.name);
 	let grid = $state<DataGrid>();
 
-	const detail = $derived(
+	const rows = $derived(
 		view.filters.length > 0
 			? `${formatNumber(view.rowCount)} of ${count(table.rowCount, 'row')}`
 			: count(table.rowCount, 'row')
+	);
+	const detail = $derived(
+		table.linked ? `${rows}, linked to ${quoted(table.linked.sources)}` : rows
 	);
 
 	void view.open();
@@ -45,7 +48,7 @@
 <PageHeader title={table.name} {detail}>
 	{#snippet actions()}
 		{#if view.busy}<Spinner class="text-muted-foreground" />{/if}
-		<TableMenu name={table.name} />
+		<TableMenu {table} />
 	{/snippet}
 </PageHeader>
 
