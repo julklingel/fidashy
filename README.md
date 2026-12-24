@@ -58,7 +58,7 @@ Each feature is a module with the same parts:
 | `core`     | Database, staging, errors, column types, key matching. No feature code |
 | `analysis` | Reads a CSV file and finds its layout and column types                 |
 | `merge`    | Suggests and runs a merge of several files                             |
-| `enrich`   | Appends all or only new rows to a table, or matches rows on a key       |
+| `enrich`   | Appends all or only new rows to a table, or matches rows on a key      |
 | `catalog`  | Lists, creates, renames and deletes tables                             |
 | `browse`   | Serves pages of rows, sorted and filtered                              |
 
