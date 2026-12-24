@@ -81,5 +81,6 @@ Features may use `core`, but not each other.
 
 ## Coding agents
 
-The Svelte skills in `.claude/skills` come from
-[sveltejs/ai-tools](https://github.com/sveltejs/ai-tools). `npx skills update` refreshes them.
+The skills in `.claude/skills` come from [sveltejs/ai-tools](https://github.com/sveltejs/ai-tools) and
+[huntabyte/shadcn-svelte](https://github.com/huntabyte/shadcn-svelte). `npx skills update` refreshes
+them.
