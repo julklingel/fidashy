@@ -19,6 +19,8 @@
 	const ROW_HEIGHT = 28;
 	const HEADER_HEIGHT = 34;
 	const OVERSCAN = 6;
+	/** Extra pixels on both sides, so that a fast sideways scroll does not outrun the columns. */
+	const COLUMN_OVERSCAN = 400;
 	const MIN_WIDTH = 64;
 	const defaultWidths = {
 		text: 200,
@@ -53,7 +55,13 @@
 	);
 	const position = $derived(scroller.clamp(top));
 	const rows = $derived(scroller.visible(position, OVERSCAN));
-	const shown = $derived(visibleColumns(columnEdges, left, viewportWidth - numberWidth));
+	const shown = $derived(
+		visibleColumns(
+			columnEdges,
+			left - COLUMN_OVERSCAN,
+			viewportWidth - numberWidth + 2 * COLUMN_OVERSCAN
+		)
+	);
 	const rowIndexes = $derived(
 		Array.from({ length: Math.max(0, rows.end - rows.start) }, (_, index) => rows.start + index)
 	);
@@ -199,9 +207,12 @@
 			{/each}
 		</div>
 
-		<!-- Rows follow the scroll position, so only the ones on screen exist. -->
+		<!--
+			Rows follow the vertical position, so only the ones on screen exist. Sideways the browser
+			moves them together with the header. Doing that in a scroll event would lag behind it.
+		-->
 		<div
-			class={['sticky left-0 text-xs transition-opacity', view.busy && 'opacity-50']}
+			class={['sticky text-xs transition-opacity', view.busy && 'opacity-50']}
 			style:top="{HEADER_HEIGHT}px"
 			style:height="0"
 			data-selectable
@@ -210,7 +221,7 @@
 				{const row = $derived(view.row(index))}
 				<div
 					class="absolute top-0 left-0 border-b hover:bg-muted/60"
-					style:width="{viewportWidth}px"
+					style:width="{Math.max(totalWidth, viewportWidth)}px"
 					style:height="{ROW_HEIGHT}px"
 					style:transform="translateY({index * ROW_HEIGHT - position}px)"
 					style:contain="strict"
@@ -224,7 +235,7 @@
 								'absolute top-0 h-full truncate border-r px-2 leading-7',
 								columnTypes[column.type].numeric && 'text-right tabular-nums'
 							]}
-							style:left="{x - left}px"
+							style:left="{x}px"
 							style:width="{width}px"
 							role="gridcell"
 							title={value}
@@ -239,7 +250,7 @@
 						</div>
 					{/each}
 					<div
-						class="absolute top-0 left-0 h-full border-r bg-background pr-2 text-right leading-7 text-muted-foreground tabular-nums select-none"
+						class="sticky left-0 z-10 h-full border-r bg-background pr-2 text-right leading-7 text-muted-foreground tabular-nums select-none"
 						style:width="{numberWidth}px"
 						role="rowheader"
 					>
