@@ -1,0 +1,30 @@
+import type { ColumnType, FilterOperator } from '#lib/api/index.ts';
+
+export const operatorLabels: Record<FilterOperator, string> = {
+	contains: 'contains',
+	equals: 'is',
+	notEquals: 'is not',
+	greaterThan: 'is more than',
+	lessThan: 'is less than',
+	isEmpty: 'is empty',
+	isNotEmpty: 'is not empty'
+};
+
+const dateLabels: Partial<Record<FilterOperator, string>> = {
+	greaterThan: 'is after',
+	lessThan: 'is before'
+};
+
+export function operatorsFor(type: ColumnType): FilterOperator[] {
+	if (type === 'boolean') return ['equals', 'isEmpty', 'isNotEmpty'];
+	if (type === 'text') return ['contains', 'equals', 'notEquals', 'isEmpty', 'isNotEmpty'];
+	return ['equals', 'notEquals', 'greaterThan', 'lessThan', 'contains', 'isEmpty', 'isNotEmpty'];
+}
+
+export function operatorLabel(operator: FilterOperator, type: ColumnType): string {
+	const isDate = type === 'date' || type === 'timestamp';
+	return (isDate && dateLabels[operator]) || operatorLabels[operator];
+}
+
+export const needsValue = (operator: FilterOperator) =>
+	operator !== 'isEmpty' && operator !== 'isNotEmpty';

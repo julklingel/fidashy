@@ -1,78 +1,78 @@
 <script lang="ts">
-import { Card } from "$lib/components/ui/card/index.js";
+	import LayoutGridIcon from '@lucide/svelte/icons/layout-grid';
+	import { resolve } from '$app/paths';
+	import * as Alert from '#lib/components/ui/alert/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import * as Empty from '#lib/components/ui/empty/index.ts';
+	import { Input } from '#lib/components/ui/input/index.ts';
+	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
+	import { sharedColumns } from '#lib/features/catalog/links.ts';
+	import TableCard from '#lib/features/catalog/TableCard.svelte';
+	import PageHeader from '#lib/features/shell/PageHeader.svelte';
+	import { count } from '#lib/format.ts';
+
+	const catalog = useCatalog();
+
+	let search = $state('');
+	let highlighted = $state<string | null>(null);
+
+	const shared = $derived(sharedColumns(catalog.tables));
+	const found = $derived.by(() => {
+		const term = search.trim().toLowerCase();
+		if (!term) return catalog.tables;
+		return catalog.tables.filter(
+			(table) =>
+				table.name.toLowerCase().includes(term) ||
+				table.columns.some((column) => column.name.toLowerCase().includes(term))
+		);
+	});
 </script>
 
-<section class="min-h-screen bg-background px-4 py-10">
-   <div class="mx-auto w-full max-w-5xl space-y-8">
-      <div class="space-y-2 text-center">
-         <h1 class=" text-4xl text-primary font-semibold">Welcome to Fidashy</h1>
-         
-      </div>
+<PageHeader
+	title="Structure"
+	detail={catalog.tables.length > 0 ? count(catalog.tables.length, 'table') : undefined}
+>
+	{#snippet actions()}
+		{#if catalog.tables.length > 0}
+			<Input
+				type="search"
+				class="w-56"
+				placeholder="Find a table or column"
+				aria-label="Find a table or column"
+				bind:value={search}
+			/>
+		{/if}
+	{/snippet}
+</PageHeader>
 
-      <div class="space-y-3">
-         <h2 class="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Data and Database</h2>
-         <div class="grid gap-4 md:grid-cols-2">
-            <a href="/analyse-dashboard" class="block">
-               <Card className="h-full cursor-pointer rounded-lg border p-6 transition hover:shadow-md">
-                  <div class="space-y-2">
-                     <h3 class="text-xl font-semibold">Analytics Dashboard</h3>
-                     <p class="text-sm text-muted-foreground">
-                        Analyze your data from multiple sources in one place.
-                     </p>
-                  </div>
-               </Card>
-            </a>
-
-            <a href="/db-manager" class="block">
-               <Card className="h-full cursor-pointer rounded-lg border p-6 transition hover:shadow-md">
-                  <div class="space-y-2">
-                     <h3 class="text-xl font-semibold">Database Manager</h3>
-                     <p class="text-sm text-muted-foreground">
-                        Manage and inspect tables in your local DuckDB database.
-                     </p>
-                  </div>
-               </Card>
-            </a>
-         </div>
-      </div>
-
-      <div class="space-y-3">
-         <h2 class="text-sm font-semibold uppercase tracking-wide text-muted-foreground">CSV Utilities</h2>
-         <div class="grid gap-4 md:grid-cols-2">
-            <a href="/csv-import" class="block">
-               <Card className="h-full cursor-pointer rounded-lg border p-6 transition hover:shadow-md">
-                  <div class="space-y-2">
-                     <h3 class="text-xl font-semibold">CSV to Database Import</h3>
-                     <p class="text-sm text-muted-foreground">
-                        Import multiple CSV files, group by schema, and handle duplicates before ingestion.
-                     </p>
-                  </div>
-               </Card>
-            </a>
-
-            <a href="/csv-delete-dubs" class="block">
-               <Card className="h-full cursor-pointer rounded-lg border p-6 transition hover:shadow-md">
-                  <div class="space-y-2">
-                     <h3 class="text-xl font-semibold">Remove CSV Duplicates</h3>
-                     <p class="text-sm text-muted-foreground">
-                        Remove duplicate rows from one or multiple CSV files.
-                     </p>
-                  </div>
-               </Card>
-            </a>
-
-            <a href="/csv-merge-files" class="block md:col-span-2">
-               <Card className="h-full cursor-pointer rounded-lg border p-6 transition hover:shadow-md">
-                  <div class="space-y-2">
-                     <h3 class="text-xl font-semibold">Merge CSV Files</h3>
-                     <p class="text-sm text-muted-foreground">
-                        Combine multiple CSV files into a single output file.
-                     </p>
-                  </div>
-               </Card>
-            </a>
-         </div>
-      </div>
-   </div>
-</section>
-
+<div class="min-h-0 flex-1 overflow-y-auto p-4">
+	{#if catalog.error}
+		<Alert.Root variant="destructive">
+			<Alert.Title>The tables could not be loaded</Alert.Title>
+			<Alert.Description>{catalog.error}</Alert.Description>
+		</Alert.Root>
+	{:else if catalog.loaded && catalog.tables.length === 0}
+		<Empty.Root class="h-full">
+			<Empty.Header>
+				<Empty.Media variant="icon"><LayoutGridIcon /></Empty.Media>
+				<Empty.Title>No tables yet</Empty.Title>
+				<Empty.Description>
+					Drop CSV files anywhere in this window, or choose them yourself.
+				</Empty.Description>
+			</Empty.Header>
+			<Empty.Content>
+				<Button href={resolve('/import')}>Import CSV</Button>
+			</Empty.Content>
+		</Empty.Root>
+	{:else if found.length === 0 && catalog.loaded}
+		<p class="py-16 text-center text-muted-foreground">
+			No table or column contains “{search.trim()}”.
+		</p>
+	{:else}
+		<div class="grid grid-cols-[repeat(auto-fill,minmax(18rem,1fr))] items-start gap-4">
+			{#each found as table (table.name)}
+				<TableCard {table} {shared} {highlighted} onhighlight={(name) => (highlighted = name)} />
+			{/each}
+		</div>
+	{/if}
+</div>

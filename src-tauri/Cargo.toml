@@ -1,34 +1,60 @@
 [package]
 name = "fidashy"
-version = "0.1.0"
-description = "A Tauri App"
-authors = ["you"]
-edition = "2021"
-
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+version = "0.2.0"
+description = "Local-first CSV analyzer: import, merge and enrich tables"
+authors = ["Jul Klingel"]
+license = "MIT"
+edition = "2024"
+rust-version = "1.95"
 
 [lib]
-# The `_lib` suffix may seem redundant but it is necessary
-# to make the lib name unique and wouldn't conflict with the bin name.
-# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
+# The `_lib` suffix keeps the library name from clashing with the binary on Windows,
+# see https://github.com/rust-lang/cargo/issues/8519
 name = "fidashy_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
-[features]
-default = ["duckdb"]
-duckdb = ["dep:duckdb"]
-
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "2.8", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
-tauri-plugin-opener = "2"
-tauri-plugin-dialog = "2"
+tauri = { version = "2.13", features = [] }
+tauri-plugin-dialog = "2.9"
+tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-duckdb = { version = "1", features = ["bundled"], optional = true }
-polars = { version = "0.53.0", features = ["lazy", "csv", "fmt"] }
-rayon = "1.10"
-anyhow = "1.0.102"
+# duckdb-rs encodes the DuckDB version in its minor version; `~` keeps DuckDB itself pinned.
+duckdb = { version = "~1.20001.0", features = ["bundled", "parquet"] }
+polars = { version = "0.55", default-features = false, features = [
+  "approx_unique",
+  "coalesce",
+  "csv",
+  "diagonal_concat",
+  "dtype-date",
+  "dtype-datetime",
+  "is_in",
+  "lazy",
+  "parquet",
+  "regex",
+  "semi_anti_join",
+  "strings",
+  "temporal",
+  "zip_with",
+] }
+csv = "1.4"
+encoding_rs = "0.8"
+thiserror = "2"
+uuid = { version = "1", features = ["v4"] }
 
+[dev-dependencies]
+tempfile = "3"
+
+# Polars and DuckDB are unusably slow without optimisation, so dependencies are optimised even in
+# dev builds. The app's own code keeps fast incremental compiles.
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = true

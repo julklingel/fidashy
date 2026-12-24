@@ -1,13 +1,6 @@
-declare module "@tauri-apps/plugin-dialog" {
-  export type DialogFilter = {
-    name: string;
-    extensions: string[];
-  };
-
-  export type OpenDialogOptions = {
-    multiple?: boolean;
-    filters?: DialogFilter[];
-  };
-
-  export function open(options?: OpenDialogOptions): Promise<string | string[] | null>;
+// See https://svelte.dev/docs/kit/types#app.d.ts
+declare global {
+	namespace App {}
 }
+
+export {};
