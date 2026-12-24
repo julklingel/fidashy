@@ -1,20 +1,18 @@
 import {
+	analysis,
 	catalog,
 	enrich,
 	messageOf,
-	type AppendCheck,
-	type AppendPlan,
 	type Dataset,
-	type EnrichOutcome,
 	type JoinCheck,
+	type MatchProgress,
+	type SavedRows,
 	type SharedValues,
 	type TableMatch
 } from '#lib/api/index.ts';
+import { Duplicates } from './duplicates.svelte.ts';
 
 export type Destination = 'new' | 'append' | 'enrich';
-
-/** What makes a row a duplicate: all shared columns, or only chosen ones. */
-export type CompareBy = 'all' | 'chosen';
 
 /** A dataset that is ready to be saved, and where it should go. */
 export class Output {
@@ -23,14 +21,14 @@ export class Output {
 
 	matches = $state.raw<TableMatch[]>([]);
 	loading = $state(false);
+	/** The table that is being compared right now. */
+	progress = $state.raw<MatchProgress | null>(null);
 	table = $state('');
 
-	// Adding rows to an existing table
-	onlyNew = $state(false);
-	compareBy = $state<CompareBy>('all');
-	compareColumns = $state<string[]>([]);
-	appendCheck = $state.raw<AppendCheck | null>(null);
-	checkingAppend = $state(false);
+	/** Rows that appear more than once in the file, for a new table. */
+	readonly repeated: Duplicates;
+	/** Rows that the existing table already has. */
+	readonly known: Duplicates;
 
 	// Matching rows of an existing table
 	tableKey = $state('');
@@ -39,12 +37,13 @@ export class Output {
 	sharedValues = $state<SharedValues>('keep');
 	addUnmatched = $state(false);
 	check = $state.raw<JoinCheck | null>(null);
+	checking = $state(false);
 
 	saving = $state(false);
 	saved = $state(false);
 	error = $state<string | null>(null);
-	/** What saving to an existing table changed. */
-	outcome = $state.raw<EnrichOutcome | null>(null);
+	/** What saving did. */
+	outcome = $state.raw<SavedRows | null>(null);
 
 	readonly match = $derived(this.matches.find((match) => match.table === this.table));
 	/** The best table, if one fits well enough to recommend it. */
@@ -61,44 +60,45 @@ export class Output {
 			(column) => column.combinedType !== column.tableType
 		);
 	});
-	/** Whether there is anything to recognize known rows by. */
-	readonly canCompare = $derived(
-		(this.match?.sharedColumns.length ?? 0) > 0 &&
-			(this.compareBy === 'all' || this.compareColumns.length > 0)
-	);
-	readonly #appendPlan = $derived.by<AppendPlan>(() => ({
-		datasetId: this.dataset.id,
-		table: this.table,
-		onlyNew: this.onlyNew,
-		compare: this.compareBy === 'chosen' ? this.compareColumns : undefined
-	}));
 	/** The table that holds the data after saving. */
 	readonly target = $derived(this.destination === 'new' ? this.name.trim() : this.table);
-	readonly complete = $derived(
+	readonly complete = $derived.by(() =>
 		this.destination === 'new'
-			? this.name.trim() !== ''
+			? this.name.trim() !== '' && (!this.repeated.skip || this.repeated.possible)
 			: this.table !== '' &&
-					(this.destination === 'append'
-						? !this.onlyNew || this.canCompare
-						: this.tableKey !== '' &&
-							this.datasetKey !== '' &&
-							(this.newColumns.length > 0 || this.sharedValues !== 'keep' || this.addUnmatched))
+				(this.destination === 'append'
+					? !this.known.skip || this.known.possible
+					: this.tableKey !== '' &&
+						this.datasetKey !== '' &&
+						(this.newColumns.length > 0 || this.sharedValues !== 'keep' || this.addUnmatched))
 	);
 
 	#request = 0;
-	#appendRequest = 0;
 
 	constructor(
 		readonly dataset: Dataset,
 		name: string
 	) {
 		this.name = name;
+		this.repeated = new Duplicates((compare) => analysis.checkDuplicates(dataset.id, compare));
+		this.repeated.reset(
+			dataset.columns.map((column) => column.name),
+			dataset.columns.find((column) => column.likelyKey)?.name
+		);
+		this.known = new Duplicates((compare) =>
+			enrich.checkAppend({ datasetId: dataset.id, table: this.table, onlyNew: true, compare })
+		);
+		void this.repeated.check();
 	}
 
+	/** Compares the dataset with the tables that exist. */
 	async load() {
 		this.loading = true;
 		try {
-			this.matches = await enrich.matchTables(this.dataset.id);
+			this.matches = await enrich.matchTables(
+				this.dataset.id,
+				(progress) => (this.progress = progress)
+			);
 			const best = this.matches[0];
 			if (best) this.setTable(best.table);
 		} catch (error) {
@@ -110,7 +110,7 @@ export class Output {
 
 	setDestination(destination: Destination) {
 		this.destination = destination;
-		void this.#countNewRows();
+		this.#countDuplicates();
 	}
 
 	setTable(table: string) {
@@ -122,8 +122,11 @@ export class Output {
 			shared.find((c) =>
 				this.dataset.columns.some((d) => d.name === c.datasetColumn && d.likelyKey)
 			);
-		this.compareColumns = identifier ? [identifier.tableColumn] : [];
-		void this.#countNewRows();
+		this.known.reset(
+			shared.map((column) => column.tableColumn),
+			identifier?.tableColumn
+		);
+		this.#countDuplicates();
 		this.setKeys(key?.left ?? '', key?.right ?? '');
 	}
 
@@ -134,24 +137,24 @@ export class Output {
 		void this.#countMatches();
 	}
 
-	setCompareBy(compareBy: CompareBy) {
-		this.compareBy = compareBy;
-		void this.#countNewRows();
-	}
-
-	setCompareColumns(columns: string[]) {
-		this.compareColumns = columns;
-		void this.#countNewRows();
-	}
-
 	async save() {
 		this.saving = true;
 		this.error = null;
 		try {
 			if (this.destination === 'new') {
-				await catalog.create(this.dataset.id, this.name);
+				this.outcome = await catalog.create({
+					datasetId: this.dataset.id,
+					name: this.name,
+					onlyNew: this.repeated.skip,
+					compare: this.repeated.compare
+				});
 			} else if (this.destination === 'append') {
-				this.outcome = await enrich.append(this.#appendPlan);
+				this.outcome = await enrich.append({
+					datasetId: this.dataset.id,
+					table: this.table,
+					onlyNew: this.known.skip,
+					compare: this.known.compare
+				});
 			} else {
 				this.outcome = await enrich.run({
 					datasetId: this.dataset.id,
@@ -171,30 +174,24 @@ export class Output {
 		}
 	}
 
-	async #countNewRows() {
-		const request = ++this.#appendRequest;
-		this.appendCheck = null;
-		this.checkingAppend = this.destination === 'append' && this.table !== '' && this.canCompare;
-		if (!this.checkingAppend) return;
-		try {
-			const check = await enrich.checkAppend(this.#appendPlan);
-			if (request === this.#appendRequest) this.appendCheck = check;
-		} catch (error) {
-			if (request === this.#appendRequest) this.error = messageOf(error);
-		} finally {
-			if (request === this.#appendRequest) this.checkingAppend = false;
-		}
+	/** Only the check for the chosen destination runs, because it reads all rows. */
+	#countDuplicates() {
+		if (this.destination === 'new') void this.repeated.check();
+		if (this.destination === 'append') void this.known.check();
 	}
 
 	async #countMatches() {
 		const request = ++this.#request;
 		this.check = null;
-		if (!this.table || !this.tableKey || !this.datasetKey) return;
+		this.checking = this.table !== '' && this.tableKey !== '' && this.datasetKey !== '';
+		if (!this.checking) return;
 		try {
 			const check = await enrich.check(this.dataset.id, this.table, this.tableKey, this.datasetKey);
 			if (request === this.#request) this.check = check;
 		} catch (error) {
 			if (request === this.#request) this.error = messageOf(error);
+		} finally {
+			if (request === this.#request) this.checking = false;
 		}
 	}
 }

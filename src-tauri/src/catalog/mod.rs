@@ -5,4 +5,4 @@ mod model;
 mod service;
 
 #[cfg(test)]
-pub use service::create_table;
+pub use {model::NewTable, service::create_table};

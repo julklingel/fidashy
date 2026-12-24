@@ -33,6 +33,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             analysis::controller::analyze_file,
+            analysis::controller::check_duplicates,
             analysis::controller::discard_datasets,
             merge::controller::suggest_merge,
             merge::controller::check_merge,

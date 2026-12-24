@@ -1,5 +1,6 @@
 <script lang="ts">
 	import ArrowLeftRightIcon from '@lucide/svelte/icons/arrow-left-right';
+	import Working from '#lib/components/Working.svelte';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.ts';
 	import * as RadioGroup from '#lib/components/ui/radio-group/index.ts';
 	import * as Select from '#lib/components/ui/select/index.ts';
@@ -80,6 +81,8 @@
 							<p class="text-xs text-warning">
 								No obvious match was found. Choose the columns that belong together.
 							</p>
+						{:else if combination.checking}
+							<Working>Counting the rows that match…</Working>
 						{:else if check}
 							<p
 								class={[

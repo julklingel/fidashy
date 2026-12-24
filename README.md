@@ -53,14 +53,14 @@ Each feature is a module with the same parts:
 - `service.rs` has the logic and its tests. It knows nothing about Tauri.
 - `model.rs` has the types that cross the boundary to the interface.
 
-| Module     | Job                                                                    |
-| ---------- | ---------------------------------------------------------------------- |
-| `core`     | Database, staging, errors, column types, key matching. No feature code |
-| `analysis` | Reads a CSV file and finds its layout and column types                 |
-| `merge`    | Suggests and runs a merge of several files                             |
-| `enrich`   | Appends all or only new rows to a table, or matches rows on a key      |
-| `catalog`  | Lists, creates, renames and deletes tables                             |
-| `browse`   | Serves pages of rows, sorted and filtered                              |
+| Module     | Job                                                                        |
+| ---------- | -------------------------------------------------------------------------- |
+| `core`     | Database, staging, column types, key matching, duplicates. No feature code |
+| `analysis` | Reads a CSV file and finds its layout and column types                     |
+| `merge`    | Suggests and runs a merge of several files                                 |
+| `enrich`   | Appends all or only new rows to a table, or matches rows on a key          |
+| `catalog`  | Lists, creates, renames and deletes tables                                 |
+| `browse`   | Serves pages of rows, sorted and filtered                                  |
 
 Features may use `core`, but not each other.
 

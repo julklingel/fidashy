@@ -4,7 +4,7 @@
 	import Rows3Icon from '@lucide/svelte/icons/rows-3';
 	import * as Alert from '#lib/components/ui/alert/index.ts';
 	import * as RadioGroup from '#lib/components/ui/radio-group/index.ts';
-	import { Spinner } from '#lib/components/ui/spinner/index.ts';
+	import Working from '#lib/components/Working.svelte';
 	import type { Combination } from './combination.svelte.ts';
 	import JoinOptions from './JoinOptions.svelte';
 	import OptionCard from './OptionCard.svelte';
@@ -53,9 +53,7 @@
 	{/if}
 
 	{#if combination.loading}
-		<p class="flex items-center gap-2 text-muted-foreground">
-			<Spinner /> Comparing the files…
-		</p>
+		<Working>Comparing the files to find what they have in common…</Working>
 	{:else if combination.strategy === 'stack'}
 		<StackOptions {combination} />
 	{:else if combination.strategy === 'join'}

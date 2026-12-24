@@ -7,10 +7,11 @@
 	import * as RadioGroup from '#lib/components/ui/radio-group/index.ts';
 	import * as Select from '#lib/components/ui/select/index.ts';
 	import { Spinner } from '#lib/components/ui/spinner/index.ts';
+	import Working from '#lib/components/Working.svelte';
 	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
 	import { columnTypes } from '#lib/features/catalog/column-type.ts';
 	import { count, formatNumber } from '#lib/format.ts';
-	import AppendOptions from './AppendOptions.svelte';
+	import DuplicateOptions from './DuplicateOptions.svelte';
 	import DatasetPreview from './DatasetPreview.svelte';
 	import EnrichOptions from './EnrichOptions.svelte';
 	import OptionCard from './OptionCard.svelte';
@@ -80,16 +81,22 @@
 				</OptionCard>
 			</RadioGroup.Root>
 
+			{#if output.loading}
+				<Working>
+					Looking for a table that fits…
+					{#if output.progress}
+						{output.progress.table} ({output.progress.done + 1} of {output.progress.total})
+					{/if}
+				</Working>
+			{/if}
+
 			{#if output.destination === 'new'}
 				<div class="grid gap-1.5">
 					<label class="font-medium" for="{id}-name">Table name</label>
 					<Input id="{id}-name" class="max-w-72" bind:value={output.name} />
 				</div>
-			{:else if output.loading}
-				<p class="flex items-center gap-2 text-muted-foreground">
-					<Spinner /> Looking for matches in your tables…
-				</p>
-			{:else}
+				<DuplicateOptions duplicates={output.repeated} />
+			{:else if !output.loading}
 				<div class="grid gap-1.5">
 					<span class="font-medium" id="{id}-table">Table</span>
 					<Select.Root
@@ -115,7 +122,26 @@
 				{#if output.destination === 'enrich'}
 					<EnrichOptions {output} tableColumns={catalog.get(output.table)?.columns ?? []} />
 				{:else if output.match}
-					<AppendOptions {output} match={output.match} />
+					<p class="text-xs text-muted-foreground">
+						{#if output.match.sharedColumns.length === 0}
+							<span class="text-warning">
+								The table and the file have no columns in common, so every new row will be empty in
+								the existing columns.
+							</span>
+						{:else}
+							{count(output.match.sharedColumns.length, 'column')} will be filled.
+						{/if}
+						{#if output.match.newColumns.length > 0}
+							New columns: {output.match.newColumns.join(', ')}.
+						{/if}
+					</p>
+					{#if output.match.sharedColumns.length > 0}
+						<DuplicateOptions
+							duplicates={output.known}
+							table={output.table}
+							newColumns={output.match.newColumns}
+						/>
+					{/if}
 				{/if}
 
 				{#if output.widened.length > 0}

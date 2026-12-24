@@ -7,4 +7,4 @@ mod service;
 mod sniff;
 
 #[cfg(test)]
-pub use service::analyze_file;
+pub use service::{analyze_file, check_duplicates};

@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::core::columns::ColumnType;
 
@@ -16,4 +16,31 @@ pub struct Column {
     pub name: String,
     #[serde(rename = "type")]
     pub kind: ColumnType,
+}
+
+/// A staged dataset on its way to becoming a table.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewTable {
+    pub dataset_id: String,
+    pub name: String,
+    /// Leaves out rows that repeat an earlier one.
+    pub only_new: bool,
+    /// Columns that decide whether two rows are the same. All of them if missing.
+    pub compare: Option<Vec<String>>,
+}
+
+#[cfg(test)]
+impl NewTable {
+    /// Keeps every row.
+    pub fn all(dataset_id: &str, name: &str) -> Self {
+        Self { dataset_id: dataset_id.into(), name: name.into(), only_new: false, compare: None }
+    }
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedRows {
+    pub rows_added: u64,
+    pub rows_skipped: u64,
 }

@@ -3,6 +3,16 @@ use serde::{Deserialize, Serialize};
 use crate::core::columns::ColumnType;
 use crate::core::matching::KeyCandidate;
 
+/// Sent while tables are compared with a dataset.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MatchProgress {
+    /// The table that is being compared now.
+    pub table: String,
+    pub done: usize,
+    pub total: usize,
+}
+
 /// How well a dataset fits an existing table.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -42,16 +52,6 @@ pub struct AppendPlan {
     pub only_new: bool,
     /// Table columns that decide whether two rows are the same. All shared columns if missing.
     pub compare: Option<Vec<String>>,
-}
-
-/// What appending only new rows would do. The last three add up to `rows`.
-#[derive(Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AppendCheck {
-    pub rows: u64,
-    pub new_rows: u64,
-    pub already_in_table: u64,
-    pub repeated_in_dataset: u64,
 }
 
 #[derive(Debug, Clone, Deserialize)]

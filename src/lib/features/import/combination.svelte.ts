@@ -48,6 +48,7 @@ export class Combination {
 	rows = $state<JoinRows>('base');
 	links = $state.raw<JoinLink[]>([]);
 	checks = $state.raw<Map<string, StepCheck>>(new Map());
+	checking = $state(false);
 
 	readonly base = $derived.by(() => this.datasets.find((dataset) => dataset.id === this.baseId));
 	readonly #joins = $derived(
@@ -86,7 +87,8 @@ export class Combination {
 	async check() {
 		const request = ++this.#request;
 		this.checks = new Map();
-		if (this.#joins.length === 0) return;
+		this.checking = this.#joins.length > 0;
+		if (!this.checking) return;
 		try {
 			const checks = await merge.check(this.baseId, this.#joins);
 			if (request !== this.#request) return;
@@ -94,6 +96,8 @@ export class Combination {
 			this.error = null;
 		} catch (error) {
 			if (request === this.#request) this.error = messageOf(error);
+		} finally {
+			if (request === this.#request) this.checking = false;
 		}
 	}
 

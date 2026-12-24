@@ -44,6 +44,15 @@ pub struct DatasetColumn {
     pub likely_key: bool,
 }
 
+impl Dataset {
+    pub fn column(&self, name: &str) -> AppResult<&DatasetColumn> {
+        self.columns
+            .iter()
+            .find(|column| column.name == name)
+            .ok_or_else(|| AppError::NotFound(format!("“{}” has no column “{name}”.", self.name)))
+    }
+}
+
 pub struct Staging {
     dir: PathBuf,
     datasets: RwLock<HashMap<String, Dataset>>,

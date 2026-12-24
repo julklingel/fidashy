@@ -3,7 +3,7 @@
 	import XIcon from '@lucide/svelte/icons/x';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.ts';
-	import { Spinner } from '#lib/components/ui/spinner/index.ts';
+	import Working from '#lib/components/Working.svelte';
 	import * as Tabs from '#lib/components/ui/tabs/index.ts';
 	import { columnTypes } from '#lib/features/catalog/column-type.ts';
 	import ColumnTypeIcon from '#lib/features/catalog/ColumnTypeIcon.svelte';
@@ -27,22 +27,21 @@
 	<header class="flex items-center gap-3 py-2.5 pr-2 pl-3">
 		<div class="min-w-0 flex-1">
 			<h2 class="truncate font-medium" title={file.path}>{file.name}</h2>
-			<p class="text-xs text-muted-foreground tabular-nums">
-				{#if result && file.status === 'ready'}
-					{count(result.rowCount, 'row')}, {count(result.columns.length, 'column')},
-					{formatBytes(result.sizeBytes)}, separated by {delimiters[result.delimiter]}
-				{:else if file.status === 'reading'}
-					Reading every row to find the column types…
-				{:else if file.status === 'waiting'}
-					Waiting
-				{:else}
-					<span class="text-destructive">{file.error}</span>
-				{/if}
-			</p>
+			{#if file.status === 'reading'}
+				<Working>Reading every row to find the column types…</Working>
+			{:else}
+				<p class="text-xs text-muted-foreground tabular-nums">
+					{#if result && file.status === 'ready'}
+						{count(result.rowCount, 'row')}, {count(result.columns.length, 'column')},
+						{formatBytes(result.sizeBytes)}, separated by {delimiters[result.delimiter]}
+					{:else if file.status === 'waiting'}
+						Waiting
+					{:else}
+						<span class="text-destructive">{file.error}</span>
+					{/if}
+				</p>
+			{/if}
 		</div>
-		{#if file.status === 'reading'}
-			<Spinner class="text-muted-foreground" />
-		{/if}
 		<Button
 			variant="ghost"
 			size="icon-sm"

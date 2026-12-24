@@ -1,5 +1,6 @@
 <script lang="ts">
 	import ArrowLeftRightIcon from '@lucide/svelte/icons/arrow-left-right';
+	import Working from '#lib/components/Working.svelte';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.ts';
 	import * as RadioGroup from '#lib/components/ui/radio-group/index.ts';
 	import type { Column } from '#lib/api/index.ts';
@@ -38,6 +39,8 @@
 		</div>
 		{#if !output.tableKey || !output.datasetKey}
 			<p class="text-xs text-warning">Choose the columns that belong together.</p>
+		{:else if output.checking}
+			<Working>Counting the rows that match…</Working>
 		{:else if check}
 			<p
 				class={['text-xs', check.matchedLeftRows === 0 ? 'text-warning' : 'text-muted-foreground']}

@@ -7,8 +7,9 @@ use super::detect;
 use super::model::Analysis;
 use super::sniff;
 use crate::core::AppState;
+use crate::core::duplicates::{DuplicateCheck, RowIdentity};
 use crate::core::error::{AppError, AppResult};
-use crate::core::frame::column;
+use crate::core::frame::{self, column};
 
 /// Text that stands for a missing value.
 const EMPTY: [&str; 3] = ["", "NULL", "null"];
@@ -86,6 +87,17 @@ fn explain_malformed(error: AppError) -> AppError {
         )),
         other => other,
     }
+}
+
+pub fn check_duplicates(
+    state: &AppState,
+    dataset_id: &str,
+    compare: Option<&[String]>,
+) -> AppResult<DuplicateCheck> {
+    let dataset = state.staging.get(dataset_id)?;
+    let identity = RowIdentity::of(&dataset, compare)?;
+    let (rows, new_rows) = identity.count(identity.mark(frame::scan(&dataset.path)?))?;
+    Ok(DuplicateCheck { rows, new_rows, already_in_table: 0, repeated_in_dataset: rows - new_rows })
 }
 
 #[cfg(test)]

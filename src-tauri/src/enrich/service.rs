@@ -7,10 +7,11 @@ use super::model::*;
 use crate::core::AppState;
 use crate::core::columns::{ColumnType, UniqueNames, align};
 use crate::core::database::{self, TableColumn, parquet_source, quote};
+use crate::core::duplicates::{self, DuplicateCheck, RowIdentity};
 use crate::core::error::{AppError, AppResult};
 use crate::core::frame::{self, column};
 use crate::core::matching::{self, JoinCheck, Side};
-use crate::core::staging::{Dataset, DatasetColumn};
+use crate::core::staging::Dataset;
 
 /// Share of the dataset's columns a table needs to have for appending to make sense.
 const APPEND_THRESHOLD: f64 = 0.6;
@@ -27,7 +28,12 @@ struct Target {
     in_dataset: Option<String>,
 }
 
-pub fn match_tables(state: &AppState, dataset_id: &str) -> AppResult<Vec<TableMatch>> {
+/// Reports to `progress` before it looks at each table.
+pub fn match_tables(
+    state: &AppState,
+    dataset_id: &str,
+    progress: impl Fn(MatchProgress),
+) -> AppResult<Vec<TableMatch>> {
     let dataset = state.staging.get(dataset_id)?;
     let connection = state.db.reader()?;
     let tables = connection
@@ -41,7 +47,11 @@ pub fn match_tables(state: &AppState, dataset_id: &str) -> AppResult<Vec<TableMa
 
     let mut matches = tables
         .iter()
-        .map(|table| match_table(state, &connection, &dataset, table))
+        .enumerate()
+        .map(|(done, table)| {
+            progress(MatchProgress { table: table.clone(), done, total: tables.len() });
+            match_table(state, &connection, &dataset, table)
+        })
         .collect::<AppResult<Vec<_>>>()?;
     let quality = |m: &TableMatch| {
         let overlap = m.keys.first().map_or(0.0, |key| key.overlap);
@@ -142,7 +152,7 @@ pub fn check(
     let dataset = state.staging.get(dataset_id)?;
     let connection = state.db.reader()?;
     let key = table_column(&database::table_columns(&connection, table)?, table_key)?;
-    let kind = key.kind.common(dataset_column(&dataset, dataset_key)?.kind);
+    let kind = key.kind.common(dataset.column(dataset_key)?.kind);
     let snapshot = state.staging.temp_file("parquet");
     database::export(&connection, table, &[key], &snapshot)?;
     matching::check_join(
@@ -155,7 +165,7 @@ pub fn check(
 }
 
 /// Counts what `append` would add if it only takes new rows.
-pub fn check_append(state: &AppState, plan: &AppendPlan) -> AppResult<AppendCheck> {
+pub fn check_append(state: &AppState, plan: &AppendPlan) -> AppResult<DuplicateCheck> {
     let dataset = state.staging.get(&plan.dataset_id)?;
     let connection = state.db.reader()?;
     let targets = targets(&database::table_columns(&connection, &plan.table)?, &dataset, None);
@@ -163,16 +173,9 @@ pub fn check_append(state: &AppState, plan: &AppendPlan) -> AppResult<AppendChec
     let known = state.staging.temp_file("parquet");
     database::export(&connection, &plan.table, &comparison.table_columns(), &known)?;
 
-    const ROWS: &str = "__fidashy_rows";
-    let counts = comparison
-        .unknown_rows(&dataset, &known)?
-        .group_by(comparison.identity())
-        .agg([len().alias(ROWS)])
-        .select([len().alias("new"), column(ROWS).sum().alias("unknown")]);
-    let counts = frame::collect(counts)?;
-    let new_rows = frame::number(&counts, "new")?;
-    let unknown = frame::number(&counts, "unknown")?;
-    Ok(AppendCheck {
+    let (unknown, new_rows) =
+        comparison.identity.count(comparison.unknown_rows(&dataset, &known)?)?;
+    Ok(DuplicateCheck {
         rows: dataset.row_count,
         new_rows,
         already_in_table: dataset.row_count - unknown,
@@ -194,9 +197,7 @@ pub fn append(state: &AppState, plan: &AppendPlan) -> AppResult<Outcome> {
         let comparison = Comparison::new(&targets, plan.compare.as_deref())?;
         let known = state.staging.temp_file("parquet");
         database::export(&connection, table, &comparison.table_columns(), &known)?;
-        let new = comparison
-            .unknown_rows(&dataset, &known)?
-            .unique_stable_generic(Some(comparison.identity()), UniqueKeepStrategy::First);
+        let new = comparison.identity.distinct(comparison.unknown_rows(&dataset, &known)?);
         frame::sink(
             new.select(incoming.iter().map(|t| column(&t.name)).collect::<Vec<_>>()),
             &aligned,
@@ -262,13 +263,12 @@ struct Comparison<'a> {
     incoming: Vec<&'a Target>,
     /// The shared columns that are compared with the table.
     compared: Vec<&'a Target>,
-    chosen: bool,
+    /// What makes two rows of the dataset the same. Unless columns were chosen, that includes the
+    /// ones the table does not have, so that no value gets lost.
+    identity: RowIdentity,
 }
 
 impl<'a> Comparison<'a> {
-    /// Set for rows without any value to compare, which makes each of them different.
-    const UNIDENTIFIED: &'static str = "__fidashy_unidentified";
-
     /// Compares the named table columns, or all that the table and the dataset share.
     fn new(targets: &'a [Target], chosen: Option<&[String]>) -> AppResult<Self> {
         let incoming: Vec<_> = targets.iter().filter(|t| t.in_dataset.is_some()).collect();
@@ -292,7 +292,13 @@ impl<'a> Comparison<'a> {
                     .into(),
             ));
         }
-        Ok(Self { incoming, compared, chosen: chosen.is_some() })
+        let names =
+            |targets: &[&Target]| targets.iter().map(|t| t.name.clone()).collect::<Vec<_>>();
+        let identity = match chosen {
+            None => RowIdentity::all(names(&incoming)),
+            Some(_) => RowIdentity::chosen(names(&compared)),
+        };
+        Ok(Self { incoming, compared, identity })
     }
 
     fn table_columns(&self) -> Vec<TableColumn> {
@@ -302,34 +308,19 @@ impl<'a> Comparison<'a> {
     /// The dataset under the names and types of the table, without the rows found in `known`, an
     /// export of `table_columns`.
     fn unknown_rows(&self, dataset: &Dataset, known: &Path) -> AppResult<LazyFrame> {
-        const INDEX: &str = "__fidashy_index";
-        let no_index = || lit(NULL).cast(DataType::UInt64);
         let incoming = frame::scan(&dataset.path)?
             .select(self.incoming.iter().map(|target| from_dataset(target)).collect::<Vec<_>>());
-        // A row with an empty key could be anything. Dropping it might lose data.
-        let incoming = if self.chosen {
-            let empty = self
-                .compared
-                .iter()
-                .map(|target| column(&target.name).is_null())
-                .reduce(Expr::and)
-                .unwrap_or_else(|| lit(false));
-            incoming.with_row_index(INDEX, None).with_columns([when(empty)
-                .then(column(INDEX).cast(DataType::UInt64))
-                .otherwise(no_index())
-                .alias(Self::UNIDENTIFIED)])
-        } else {
-            incoming.with_columns([no_index().alias(Self::UNIDENTIFIED)])
-        };
         let known = frame::scan(known)?.select(
             self.compared
                 .iter()
                 .map(|target| column(&target.name).cast(target.kind.to_polars()))
-                .chain([no_index().alias(Self::UNIDENTIFIED)])
+                .chain([duplicates::identified()])
                 .collect::<Vec<_>>(),
         );
-        let on = Self::names(&self.compared);
-        Ok(incoming
+        let on = duplicates::key(self.compared.iter().map(|target| &target.name));
+        Ok(self
+            .identity
+            .mark(incoming)
             .join_builder()
             .with(known)
             .left_on(&on)
@@ -339,16 +330,6 @@ impl<'a> Comparison<'a> {
             .join_nulls(true)
             .maintain_order(MaintainOrderJoin::Left)
             .finish())
-    }
-
-    /// The columns that make two rows of the dataset the same. Unless columns were chosen, that
-    /// includes the ones the table does not have, so that no value gets lost.
-    fn identity(&self) -> Vec<Expr> {
-        Self::names(if self.chosen { &self.compared } else { &self.incoming })
-    }
-
-    fn names(targets: &[&Target]) -> Vec<Expr> {
-        targets.iter().map(|t| column(&t.name)).chain([column(Self::UNIDENTIFIED)]).collect()
     }
 }
 
@@ -362,7 +343,7 @@ pub fn enrich(state: &AppState, plan: &EnrichPlan) -> AppResult<Outcome> {
     let columns = database::table_columns(&connection, &plan.table)?;
     let before = database::row_count(&connection, &plan.table)?;
     let table_key = table_column(&columns, &plan.table_key)?;
-    let key_type = table_key.kind.common(dataset_column(&dataset, &plan.dataset_key)?.kind);
+    let key_type = table_key.kind.common(dataset.column(&plan.dataset_key)?.kind);
 
     let mut targets = targets(&columns, &dataset, Some((&plan.table_key, &plan.dataset_key)));
     targets.retain(|target| {
@@ -539,19 +520,11 @@ fn table_column(columns: &[TableColumn], name: &str) -> AppResult<TableColumn> {
         .ok_or_else(|| AppError::NotFound(format!("The table has no column “{name}”.")))
 }
 
-fn dataset_column<'a>(dataset: &'a Dataset, name: &str) -> AppResult<&'a DatasetColumn> {
-    dataset
-        .columns
-        .iter()
-        .find(|column| column.name == name)
-        .ok_or_else(|| AppError::NotFound(format!("“{}” has no column “{name}”.", dataset.name)))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::analysis::analyze_file;
-    use crate::catalog::create_table;
+    use crate::catalog::{NewTable, create_table};
     use crate::core::testing;
     use tempfile::TempDir;
 
@@ -563,7 +536,7 @@ mod tests {
     fn setup() -> (AppState, TempDir) {
         let (state, dir) = testing::state();
         let id = stage(&state, &dir, "id,name,city\n1,anna,Berlin\n2,ben,\n3,cem,Paris\n");
-        create_table(&state, &id, "people").unwrap();
+        create_table(&state, &NewTable::all(&id, "people")).unwrap();
         (state, dir)
     }
 
@@ -622,7 +595,7 @@ mod tests {
     fn suggests_enriching_when_keys_match() {
         let (state, dir) = setup();
         let id = stage(&state, &dir, EXTRA);
-        let found = &match_tables(&state, &id).unwrap()[0];
+        let found = &match_tables(&state, &id, |_| ()).unwrap()[0];
         assert_eq!(found.suggestion, Suggestion::Enrich);
         assert_eq!(found.new_columns, ["Person ID", "age"]);
         assert_eq!((&*found.keys[0].left, &*found.keys[0].right), ("id", "Person ID"));
@@ -636,10 +609,10 @@ mod tests {
     fn suggests_appending_new_rows() {
         let (state, dir) = setup();
         let id = stage(&state, &dir, "id,name,city\n7,gina,Rome\n8,hugo,Oslo\n");
-        let found = &match_tables(&state, &id).unwrap()[0];
+        let found = &match_tables(&state, &id, |_| ()).unwrap()[0];
         assert_eq!(found.suggestion, Suggestion::Append);
         let id = stage(&state, &dir, "color,weight\nred,7\n");
-        assert_eq!(match_tables(&state, &id).unwrap()[0].suggestion, Suggestion::None);
+        assert_eq!(match_tables(&state, &id, |_| ()).unwrap()[0].suggestion, Suggestion::None);
     }
 
     #[test]
@@ -768,6 +741,6 @@ mod tests {
     fn suggests_appending_a_newer_version_of_the_same_data() {
         let (state, dir) = setup();
         let id = stage(&state, &dir, "id,name,city\n2,ben,\n3,cem,Paris\n4,dora,Rome\n");
-        assert_eq!(match_tables(&state, &id).unwrap()[0].suggestion, Suggestion::Append);
+        assert_eq!(match_tables(&state, &id, |_| ()).unwrap()[0].suggestion, Suggestion::Append);
     }
 }

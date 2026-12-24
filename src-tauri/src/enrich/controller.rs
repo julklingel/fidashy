@@ -1,17 +1,25 @@
 use tauri::State;
+use tauri::ipc::Channel;
 
-use super::model::{AppendCheck, AppendPlan, EnrichPlan, Outcome, TableMatch};
+use super::model::{AppendPlan, EnrichPlan, MatchProgress, Outcome, TableMatch};
 use super::service;
-use crate::core::{AppState, error::AppResult, matching::JoinCheck, run_blocking};
+use crate::core::{
+    AppState, duplicates::DuplicateCheck, error::AppResult, matching::JoinCheck, run_blocking,
+};
 
 /// Compares a staged dataset with every table, best fit first.
 #[tauri::command]
 pub async fn match_tables(
     state: State<'_, AppState>,
     dataset_id: String,
+    on_progress: Channel<MatchProgress>,
 ) -> AppResult<Vec<TableMatch>> {
     let state = state.inner().clone();
-    run_blocking(move || service::match_tables(&state, &dataset_id)).await
+    run_blocking(move || {
+        // Progress is only for show, so a closed window is no reason to fail.
+        service::match_tables(&state, &dataset_id, |progress| drop(on_progress.send(progress)))
+    })
+    .await
 }
 
 /// Predicts how many rows match on a key.
@@ -30,7 +38,10 @@ pub async fn check_enrich(
 
 /// Predicts how many rows of a dataset are new to a table.
 #[tauri::command]
-pub async fn check_append(state: State<'_, AppState>, plan: AppendPlan) -> AppResult<AppendCheck> {
+pub async fn check_append(
+    state: State<'_, AppState>,
+    plan: AppendPlan,
+) -> AppResult<DuplicateCheck> {
     let state = state.inner().clone();
     run_blocking(move || service::check_append(&state, &plan)).await
 }

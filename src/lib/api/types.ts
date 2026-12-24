@@ -18,6 +18,20 @@ export interface Table {
 	columns: Column[];
 }
 
+export interface NewTable {
+	datasetId: string;
+	name: string;
+	/** Leaves out rows that repeat an earlier one. */
+	onlyNew: boolean;
+	/** Columns that decide whether two rows are the same. All of them if missing. */
+	compare?: string[];
+}
+
+export interface SavedRows {
+	rowsAdded: number;
+	rowsSkipped: number;
+}
+
 // core/staging, analysis
 
 export interface DatasetColumn extends Column {
@@ -41,6 +55,16 @@ export interface Analysis extends Dataset {
 	delimiter: string;
 	hasHeader: boolean;
 	encoding: string;
+}
+
+// core/duplicates
+
+/** What leaving out duplicates would do. The last three add up to `rows`. */
+export interface DuplicateCheck {
+	rows: number;
+	newRows: number;
+	alreadyInTable: number;
+	repeatedInDataset: number;
 }
 
 // core/matching
@@ -94,6 +118,13 @@ export type StepCheck = JoinCheck & { datasetId: string };
 
 // enrich
 
+/** Sent before each table that is compared with a dataset. */
+export interface MatchProgress {
+	table: string;
+	done: number;
+	total: number;
+}
+
 export interface SharedColumn {
 	tableColumn: string;
 	datasetColumn: string;
@@ -117,13 +148,6 @@ export interface AppendPlan {
 	compare?: string[];
 }
 
-export interface AppendCheck {
-	rows: number;
-	newRows: number;
-	alreadyInTable: number;
-	repeatedInDataset: number;
-}
-
 export type SharedValues = 'keep' | 'fillEmpty' | 'overwrite';
 
 export interface EnrichPlan {
@@ -136,11 +160,9 @@ export interface EnrichPlan {
 	addUnmatched: boolean;
 }
 
-export interface EnrichOutcome {
+export interface EnrichOutcome extends SavedRows {
 	table: string;
 	rowCount: number;
-	rowsAdded: number;
-	rowsSkipped: number;
 	columnsAdded: number;
 }
 
