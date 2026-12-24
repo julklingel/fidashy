@@ -3,6 +3,7 @@
 	import CopyPlusIcon from '@lucide/svelte/icons/copy-plus';
 	import ListPlusIcon from '@lucide/svelte/icons/list-plus';
 	import MergeIcon from '@lucide/svelte/icons/merge';
+	import * as Field from '#lib/components/ui/field/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import * as RadioGroup from '#lib/components/ui/radio-group/index.ts';
 	import * as Select from '#lib/components/ui/select/index.ts';
@@ -91,33 +92,35 @@
 			{/if}
 
 			{#if output.destination === 'new'}
-				<div class="grid gap-1.5">
-					<label class="font-medium" for="{id}-name">Table name</label>
+				<Field.Field>
+					<Field.Label for="{id}-name">Table name</Field.Label>
 					<Input id="{id}-name" class="max-w-72" bind:value={output.name} />
-				</div>
+				</Field.Field>
 				<DuplicateOptions duplicates={output.repeated} />
 			{:else if !output.loading}
-				<div class="grid gap-1.5">
-					<span class="font-medium" id="{id}-table">Table</span>
+				<Field.Field>
+					<Field.Label for="{id}-table">Table</Field.Label>
 					<Select.Root
 						type="single"
 						bind:value={() => output.table, (table) => output.setTable(table)}
 					>
-						<Select.Trigger class="w-72" aria-labelledby="{id}-table">
+						<Select.Trigger id="{id}-table" class="max-w-72">
 							<span class="truncate">{output.table || 'Choose a table'}</span>
 						</Select.Trigger>
 						<Select.Content class="max-h-72">
-							{#each output.matches as match (match.table)}
-								<Select.Item value={match.table} label={match.table}>
-									{match.table}
-									<span class="text-muted-foreground">
-										{count(match.sharedColumns.length, 'column')} in common
-									</span>
-								</Select.Item>
-							{/each}
+							<Select.Group>
+								{#each output.matches as match (match.table)}
+									<Select.Item value={match.table} label={match.table}>
+										{match.table}
+										<span class="text-muted-foreground">
+											{count(match.sharedColumns.length, 'column')} in common
+										</span>
+									</Select.Item>
+								{/each}
+							</Select.Group>
 						</Select.Content>
 					</Select.Root>
-				</div>
+				</Field.Field>
 
 				{#if output.destination === 'enrich'}
 					<EnrichOptions {output} tableColumns={catalog.get(output.table)?.columns ?? []} />

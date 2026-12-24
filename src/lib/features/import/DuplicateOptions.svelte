@@ -1,5 +1,7 @@
 <script lang="ts">
-	import { Checkbox } from '#lib/components/ui/checkbox/index.ts';
+	import CheckOption from '#lib/components/CheckOption.svelte';
+	import RadioOption from '#lib/components/RadioOption.svelte';
+	import * as Field from '#lib/components/ui/field/index.ts';
 	import * as RadioGroup from '#lib/components/ui/radio-group/index.ts';
 	import Working from '#lib/components/Working.svelte';
 	import { count, formatNumber } from '#lib/format.ts';
@@ -36,62 +38,56 @@
 	const skipped = $derived(result ? result.rows - result.newRows : 0);
 </script>
 
-<div class="grid gap-5">
-	<div class="grid gap-2">
-		<h3 class="font-medium">{text.title}</h3>
+<Field.Group>
+	<Field.Set>
+		<Field.Legend variant="label">{text.title}</Field.Legend>
 		<RadioGroup.Root
 			aria-label={text.title}
 			bind:value={
 				() => (duplicates.skip ? 'skip' : 'every'), (value) => (duplicates.skip = value === 'skip')
 			}
 		>
-			<label class="flex items-center gap-2">
-				<RadioGroup.Item value="every" />
+			<RadioOption value="every">
 				{text.every}
-			</label>
-			<label class="flex items-center gap-2">
-				<RadioGroup.Item value="skip" />
+			</RadioOption>
+			<RadioOption value="skip">
 				{text.skip}
-			</label>
+			</RadioOption>
 		</RadioGroup.Root>
-	</div>
+	</Field.Set>
 
 	{#if duplicates.skip}
-		<div class="grid gap-2">
-			<h3 class="font-medium">A row is a duplicate when</h3>
+		<Field.Set>
+			<Field.Legend variant="label">A row is a duplicate when</Field.Legend>
 			<RadioGroup.Root
 				aria-label="A row is a duplicate when"
 				bind:value={() => duplicates.compareBy, (value) => duplicates.setCompareBy(value)}
 			>
-				<label class="flex items-center gap-2">
-					<RadioGroup.Item value="all" />
+				<RadioOption value="all">
 					{text.all}
-				</label>
-				<label class="flex items-center gap-2">
-					<RadioGroup.Item value="chosen" /> Only these columns are the same
-				</label>
+				</RadioOption>
+				<RadioOption value="chosen">Only these columns are the same</RadioOption>
 			</RadioGroup.Root>
 			{#if duplicates.compareBy === 'chosen'}
 				<div class="flex flex-wrap gap-x-5 gap-y-2 pl-6">
 					{#each duplicates.columns as column (column)}
-						<label class="flex items-center gap-2">
-							<Checkbox
-								bind:checked={
-									() => duplicates.chosen.includes(column),
-									(checked) =>
-										duplicates.setChosen(
-											checked
-												? [...duplicates.chosen, column]
-												: duplicates.chosen.filter((name) => name !== column)
-										)
-								}
-							/>
+						<CheckOption
+							bind:checked={
+								() => duplicates.chosen.includes(column),
+								(checked) =>
+									duplicates.setChosen(
+										checked
+											? [...duplicates.chosen, column]
+											: duplicates.chosen.filter((name) => name !== column)
+									)
+							}
+						>
 							{column}
-						</label>
+						</CheckOption>
 					{/each}
 				</div>
 			{/if}
-		</div>
+		</Field.Set>
 	{/if}
 
 	{#if duplicates.checking}
@@ -133,4 +129,4 @@
 			{/if}
 		</div>
 	{/if}
-</div>
+</Field.Group>

@@ -1,7 +1,9 @@
 <script lang="ts">
+	import CheckOption from '#lib/components/CheckOption.svelte';
+	import RadioOption from '#lib/components/RadioOption.svelte';
+	import * as Field from '#lib/components/ui/field/index.ts';
 	import ArrowLeftRightIcon from '@lucide/svelte/icons/arrow-left-right';
 	import Working from '#lib/components/Working.svelte';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.ts';
 	import * as RadioGroup from '#lib/components/ui/radio-group/index.ts';
 	import type { Column } from '#lib/api/index.ts';
 	import { count, formatNumber, formatPercent } from '#lib/format.ts';
@@ -19,9 +21,9 @@
 	);
 </script>
 
-<div class="grid gap-5">
-	<div class="grid gap-2">
-		<h3 class="font-medium">Matching columns</h3>
+<Field.Group>
+	<Field.Set>
+		<Field.Legend variant="label">Matching columns</Field.Legend>
 		<div class="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
 			<ColumnSelect
 				columns={tableColumns}
@@ -56,55 +58,47 @@
 				</p>
 			{/if}
 		{/if}
-	</div>
+	</Field.Set>
 
 	{#if output.addableColumns.length > 0}
-		<div class="grid gap-2">
-			<h3 class="font-medium">New columns to add</h3>
+		<Field.Set>
+			<Field.Legend variant="label">New columns to add</Field.Legend>
 			<div class="flex flex-wrap gap-x-5 gap-y-2">
 				{#each output.addableColumns as column (column)}
-					<label class="flex items-center gap-2">
-						<Checkbox
-							bind:checked={
-								() => output.newColumns.includes(column),
-								(checked) => {
-									output.newColumns = checked
-										? [...output.newColumns, column]
-										: output.newColumns.filter((name) => name !== column);
-								}
+					<CheckOption
+						bind:checked={
+							() => output.newColumns.includes(column),
+							(checked) => {
+								output.newColumns = checked
+									? [...output.newColumns, column]
+									: output.newColumns.filter((name) => name !== column);
 							}
-						/>
+						}
+					>
 						{column}
-					</label>
+					</CheckOption>
 				{/each}
 			</div>
-		</div>
+		</Field.Set>
 	{/if}
 
 	{#if shared.length > 0}
-		<div class="grid gap-2">
-			<h3 class="font-medium">Columns that already exist</h3>
+		<Field.Set>
+			<Field.Legend variant="label">Columns that already exist</Field.Legend>
 			<p class="text-xs text-muted-foreground">
 				{shared.map((column) => column.tableColumn).join(', ')}
 			</p>
 			<RadioGroup.Root bind:value={output.sharedValues}>
-				<label class="flex items-center gap-2">
-					<RadioGroup.Item value="keep" /> Leave them as they are
-				</label>
-				<label class="flex items-center gap-2">
-					<RadioGroup.Item value="fillEmpty" /> Fill in only what is empty
-				</label>
-				<label class="flex items-center gap-2">
-					<RadioGroup.Item value="overwrite" /> Replace them with the values from the file
-				</label>
+				<RadioOption value="keep">Leave them as they are</RadioOption>
+				<RadioOption value="fillEmpty">Fill in only what is empty</RadioOption>
+				<RadioOption value="overwrite">Replace them with the values from the file</RadioOption>
 			</RadioGroup.Root>
-		</div>
+		</Field.Set>
 	{/if}
 
 	{#if check && check.unmatchedRightRows > 0}
-		<label class="flex items-center gap-2">
-			<Checkbox bind:checked={output.addUnmatched} />
+		<CheckOption bind:checked={output.addUnmatched}>
 			Also add the {count(check.unmatchedRightRows, 'row')} from the file without a match
-		</label>
+		</CheckOption>
 	{/if}
-</div>
+</Field.Group>

@@ -65,10 +65,12 @@
 		<EllipsisIcon />
 	</DropdownMenu.Trigger>
 	<DropdownMenu.Content align="end">
-		<DropdownMenu.Item onSelect={startRenaming}>Rename…</DropdownMenu.Item>
-		<DropdownMenu.Item variant="destructive" onSelect={() => (deleting = true)}>
-			Delete…
-		</DropdownMenu.Item>
+		<DropdownMenu.Group>
+			<DropdownMenu.Item onSelect={startRenaming}>Rename…</DropdownMenu.Item>
+			<DropdownMenu.Item variant="destructive" onSelect={() => (deleting = true)}>
+				Delete…
+			</DropdownMenu.Item>
+		</DropdownMenu.Group>
 	</DropdownMenu.Content>
 </DropdownMenu.Root>
 

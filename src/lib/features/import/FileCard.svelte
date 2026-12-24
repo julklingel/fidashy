@@ -1,8 +1,8 @@
 <script lang="ts">
+	import CheckOption from '#lib/components/CheckOption.svelte';
 	import KeyRoundIcon from '@lucide/svelte/icons/key-round';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { Button } from '#lib/components/ui/button/index.ts';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.ts';
 	import Working from '#lib/components/Working.svelte';
 	import * as Tabs from '#lib/components/ui/tabs/index.ts';
 	import { columnTypes } from '#lib/features/catalog/column-type.ts';
@@ -59,14 +59,11 @@
 					<Tabs.Trigger value="columns">Columns</Tabs.Trigger>
 					<Tabs.Trigger value="rows">First rows</Tabs.Trigger>
 				</Tabs.List>
-				<label class="flex items-center gap-2 text-xs">
-					<Checkbox
-						bind:checked={
-							() => result.hasHeader, (checked) => void session.setHeader(file, checked)
-						}
-					/>
+				<CheckOption
+					bind:checked={() => result.hasHeader, (checked) => void session.setHeader(file, checked)}
+				>
 					First row has the column names
-				</label>
+				</CheckOption>
 			</div>
 			<Tabs.Content value="columns" class="max-h-72 overflow-y-auto">
 				<table class="w-full text-xs">

@@ -1,7 +1,9 @@
 <script lang="ts">
+	import CheckOption from '#lib/components/CheckOption.svelte';
+	import RadioOption from '#lib/components/RadioOption.svelte';
+	import * as Field from '#lib/components/ui/field/index.ts';
 	import ArrowLeftRightIcon from '@lucide/svelte/icons/arrow-left-right';
 	import Working from '#lib/components/Working.svelte';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.ts';
 	import * as RadioGroup from '#lib/components/ui/radio-group/index.ts';
 	import * as Select from '#lib/components/ui/select/index.ts';
 	import { count, formatNumber, formatPercent } from '#lib/format.ts';
@@ -14,9 +16,9 @@
 </script>
 
 {#if base}
-	<section class="grid gap-5">
-		<div class="grid gap-2">
-			<h2 class="font-medium">Main file</h2>
+	<Field.Group>
+		<Field.Set>
+			<Field.Legend variant="label">Main file</Field.Legend>
 			<p class="text-xs text-muted-foreground">
 				The other files add their columns to the rows of this one.
 			</p>
@@ -28,33 +30,34 @@
 					<span class="truncate">{base.name}</span>
 				</Select.Trigger>
 				<Select.Content>
-					{#each combination.datasets as dataset (dataset.id)}
-						<Select.Item value={dataset.id} label={dataset.name}>
-							{dataset.name}
-							<span class="text-muted-foreground">{count(dataset.rowCount, 'row')}</span>
-						</Select.Item>
-					{/each}
+					<Select.Group>
+						{#each combination.datasets as dataset (dataset.id)}
+							<Select.Item value={dataset.id} label={dataset.name}>
+								{dataset.name}
+								<span class="text-muted-foreground">{count(dataset.rowCount, 'row')}</span>
+							</Select.Item>
+						{/each}
+					</Select.Group>
 				</Select.Content>
 			</Select.Root>
-		</div>
+		</Field.Set>
 
-		<div class="grid gap-2">
-			<h2 class="font-medium">Matching columns</h2>
+		<Field.Set>
+			<Field.Legend variant="label">Matching columns</Field.Legend>
 			{#each combination.links as link (link.dataset.id)}
 				{const check = $derived(combination.checks.get(link.dataset.id))}
 				<div class="grid gap-2 rounded-lg border bg-card p-3">
-					<label class="flex items-center gap-2 font-medium">
-						<Checkbox
-							bind:checked={
-								() => link.included,
-								(included) => {
-									link.included = included;
-									void combination.check();
-								}
+					<CheckOption
+						bind:checked={
+							() => link.included,
+							(included) => {
+								link.included = included;
+								void combination.check();
 							}
-						/>
+						}
+					>
 						{link.dataset.name}
-					</label>
+					</CheckOption>
 					{#if link.included}
 						<div class="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
 							<ColumnSelect
@@ -105,21 +108,15 @@
 					{/if}
 				</div>
 			{/each}
-		</div>
+		</Field.Set>
 
-		<div class="grid gap-2">
-			<h2 class="font-medium">Rows to keep</h2>
+		<Field.Set>
+			<Field.Legend variant="label">Rows to keep</Field.Legend>
 			<RadioGroup.Root bind:value={combination.rows}>
-				<label class="flex items-center gap-2">
-					<RadioGroup.Item value="base" /> All rows of {base.name}
-				</label>
-				<label class="flex items-center gap-2">
-					<RadioGroup.Item value="matched" /> Only rows with a match in every file
-				</label>
-				<label class="flex items-center gap-2">
-					<RadioGroup.Item value="all" /> All rows of all files
-				</label>
+				<RadioOption value="base">All rows of {base.name}</RadioOption>
+				<RadioOption value="matched">Only rows with a match in every file</RadioOption>
+				<RadioOption value="all">All rows of all files</RadioOption>
 			</RadioGroup.Root>
-		</div>
-	</section>
+		</Field.Set>
+	</Field.Group>
 {/if}

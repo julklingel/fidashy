@@ -1,5 +1,7 @@
 <script lang="ts">
-	import { Checkbox } from '#lib/components/ui/checkbox/index.ts';
+	import CheckOption from '#lib/components/CheckOption.svelte';
+	import RadioOption from '#lib/components/RadioOption.svelte';
+	import * as Field from '#lib/components/ui/field/index.ts';
 	import * as RadioGroup from '#lib/components/ui/radio-group/index.ts';
 	import type { Combination } from './combination.svelte.ts';
 
@@ -8,9 +10,9 @@
 	const shared = $derived(combination.sharedColumns);
 </script>
 
-<section class="grid gap-5">
-	<div class="grid gap-2">
-		<h2 class="font-medium">Columns</h2>
+<Field.Group>
+	<Field.Set>
+		<Field.Legend variant="label">Columns</Field.Legend>
 		<p class="text-xs text-muted-foreground">
 			{#if shared.length > 0}
 				In every file: <span class="text-foreground">{shared.join(', ')}</span>
@@ -19,22 +21,19 @@
 			{/if}
 		</p>
 		<RadioGroup.Root bind:value={combination.columns}>
-			<label class="flex items-center gap-2">
-				<RadioGroup.Item value="all" /> Keep all columns and leave gaps where a file has none
-			</label>
-			<label class={['flex items-center gap-2', shared.length === 0 && 'opacity-50']}>
-				<RadioGroup.Item value="shared" disabled={shared.length === 0} />
+			<RadioOption value="all">Keep all columns and leave gaps where a file has none</RadioOption>
+			<RadioOption value="shared" disabled={shared.length === 0}>
 				Keep only the columns that every file has
-			</label>
+			</RadioOption>
 		</RadioGroup.Root>
-	</div>
-	<div class="grid gap-3">
-		<h2 class="font-medium">Rows</h2>
-		<label class="flex items-center gap-2">
-			<Checkbox bind:checked={combination.addSource} /> Add a column with the name of the file
-		</label>
-		<label class="flex items-center gap-2">
-			<Checkbox bind:checked={combination.dropDuplicates} /> Remove rows that appear more than once
-		</label>
-	</div>
-</section>
+	</Field.Set>
+	<Field.Set>
+		<Field.Legend variant="label">Rows</Field.Legend>
+		<CheckOption bind:checked={combination.addSource}>
+			Add a column with the name of the file
+		</CheckOption>
+		<CheckOption bind:checked={combination.dropDuplicates}>
+			Remove rows that appear more than once
+		</CheckOption>
+	</Field.Set>
+</Field.Group>

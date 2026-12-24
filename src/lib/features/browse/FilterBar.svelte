@@ -72,7 +72,7 @@
 		}
 	>
 		<Popover.Trigger class={buttonVariants({ variant: 'outline', size: 'sm' })}>
-			<ListFilterIcon /> Add filter
+			<ListFilterIcon data-icon="inline-start" /> Add filter
 		</Popover.Trigger>
 		<Popover.Content align="start" class="w-72">
 			<form class="grid gap-2" onsubmit={add}>
@@ -83,9 +83,11 @@
 							{operatorLabel(operator, column.type)}
 						</Select.Trigger>
 						<Select.Content>
-							{#each operatorsFor(column.type) as option (option)}
-								<Select.Item value={option} label={operatorLabel(option, column.type)} />
-							{/each}
+							<Select.Group>
+								{#each operatorsFor(column.type) as option (option)}
+									<Select.Item value={option} label={operatorLabel(option, column.type)} />
+								{/each}
+							</Select.Group>
 						</Select.Content>
 					</Select.Root>
 					{#if needsValue(operator)}

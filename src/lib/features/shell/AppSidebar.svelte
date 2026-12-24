@@ -23,7 +23,7 @@
 	<Sidebar.Header class="gap-3 p-3">
 		<span class="px-1 text-base font-semibold tracking-tight">Fidashy</span>
 		<Button href={resolve('/import')} class="w-full">
-			<PlusIcon />
+			<PlusIcon data-icon="inline-start" />
 			{session.files.length > 0 ? 'Continue import' : 'Import CSV'}
 		</Button>
 	</Sidebar.Header>
@@ -73,9 +73,9 @@
 	<Sidebar.Footer>
 		<Button variant="ghost" size="sm" class="justify-start" onclick={toggleMode}>
 			{#if mode.current === 'dark'}
-				<SunIcon /> Light theme
+				<SunIcon data-icon="inline-start" /> Light theme
 			{:else}
-				<MoonIcon /> Dark theme
+				<MoonIcon data-icon="inline-start" /> Dark theme
 			{/if}
 		</Button>
 	</Sidebar.Footer>

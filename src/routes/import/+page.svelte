@@ -79,7 +79,7 @@
 		{:else if session.step === 'combine'}
 			<Button variant="ghost" disabled={session.locked} onclick={() => session.back()}>Back</Button>
 			<Button class="ml-auto" disabled={!combination?.complete || session.locked} onclick={combine}>
-				{#if session.locked}<Spinner />{/if}
+				{#if session.locked}<Spinner data-icon="inline-start" />{/if}
 				{combination?.strategy === 'separate' ? 'Continue' : 'Combine files'}
 			</Button>
 		{:else}
@@ -94,7 +94,7 @@
 				</Button>
 			{/if}
 			<Button class="ml-auto" disabled={session.locked || !canSave} onclick={finish}>
-				{#if session.locked}<Spinner />{/if}
+				{#if session.locked}<Spinner data-icon="inline-start" />{/if}
 				{session.outputs.length > 1 ? 'Save all' : 'Save'}
 			</Button>
 		{/if}

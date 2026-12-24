@@ -27,11 +27,13 @@
 		{/if}
 	</Select.Trigger>
 	<Select.Content class="max-h-72">
-		{#each columns as column (column.name)}
-			<Select.Item value={column.name} label={column.name}>
-				<ColumnTypeIcon type={column.type} />
-				{column.name}
-			</Select.Item>
-		{/each}
+		<Select.Group>
+			{#each columns as column (column.name)}
+				<Select.Item value={column.name} label={column.name}>
+					<ColumnTypeIcon type={column.type} />
+					{column.name}
+				</Select.Item>
+			{/each}
+		</Select.Group>
 	</Select.Content>
 </Select.Root>
