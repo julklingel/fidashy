@@ -68,6 +68,8 @@ export type ChartLabel = { type: 'value'; value: string | null } | { type: 'othe
 
 export interface ChartPoint {
 	x: ChartLabel;
+	/** Where the next point starts, if this one covers a range or a period. */
+	end: string | null;
 	/** One per series. */
 	values: (number | null)[];
 }

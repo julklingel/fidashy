@@ -44,6 +44,8 @@ pub enum Label {
 #[serde(rename_all = "camelCase")]
 pub struct Point {
     pub x: Label,
+    /// Where the next point starts, if this one covers a range or a period.
+    pub end: Option<String>,
     /// One per series.
     pub values: Vec<Option<f64>>,
 }

@@ -1,10 +1,12 @@
 <script lang="ts">
 	import { scaleLinear, scalePoint, scaleUtc } from 'd3-scale';
-	import { LineChart } from 'layerchart';
+	import { LineChart, type ChartState } from 'layerchart';
 	import type { ChartAxis } from '#lib/api/index.ts';
+	import { nearestLine, type PointRef } from './drill.ts';
 	import { formatTick } from './labels.ts';
 	import { PADDING, VALUE_TICKS, type Plot, type PlotRow } from './plot.ts';
 	import PlotTooltip from './PlotTooltip.svelte';
+	import { underPointer } from './pointer.ts';
 
 	let { plot, axis }: { plot: Plot; axis: ChartAxis } = $props();
 
@@ -17,9 +19,19 @@
 	/** `Date` objects of the same time are different keys, so times are looked up as numbers. */
 	const keyOf = (x: unknown) => (x instanceof Date ? x.getTime() : x);
 	const rows = $derived(new Map(plot.rows.map((row) => [keyOf(x(row)), row])));
+
+	let chart = $state<ChartState>();
+
+	export function pointAt(event: MouseEvent): PointRef | null {
+		const hit = underPointer(chart, event);
+		if (!hit) return null;
+		const series = nearestLine(hit.row, plot.series.length, hit.value);
+		return { point: Number(hit.row.key), series };
+	}
 </script>
 
 <LineChart
+	bind:context={chart}
 	data={plot.rows}
 	padding={PADDING}
 	{x}

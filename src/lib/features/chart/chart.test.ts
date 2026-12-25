@@ -27,6 +27,7 @@ const data = (changes: Partial<ChartData>): ChartData => ({
 
 const point = (value: string | null, ...values: (number | null)[]) => ({
 	x: { type: 'value' as const, value },
+	end: null,
 	values
 });
 
@@ -123,7 +124,7 @@ it('turns data into rows', () => {
 });
 
 it('shades the slices of a pie and gives their shares', () => {
-	const other = { x: { type: 'other' as const }, values: [1] };
+	const other = { x: { type: 'other' as const }, end: null, values: [1] };
 	const plot = toPlot(
 		data({ points: [point('a', 600), point('b', 300), point('c', 99), other] }),
 		'Total price'

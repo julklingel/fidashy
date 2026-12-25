@@ -6,15 +6,18 @@ export const operatorLabels: Record<FilterOperator, string> = {
 	notEquals: 'is not',
 	greaterThan: 'is more than',
 	lessThan: 'is less than',
+	atLeast: 'is at least',
 	isEmpty: 'is empty',
 	isNotEmpty: 'is not empty'
 };
 
 const dateLabels: Partial<Record<FilterOperator, string>> = {
 	greaterThan: 'is after',
-	lessThan: 'is before'
+	lessThan: 'is before',
+	atLeast: 'is on or after'
 };
 
+/** The conditions to choose from. `atLeast` only comes from the ranges of charts. */
 export function operatorsFor(type: ColumnType): FilterOperator[] {
 	if (type === 'boolean') return ['equals', 'isEmpty', 'isNotEmpty'];
 	if (type === 'text') return ['contains', 'equals', 'notEquals', 'isEmpty', 'isNotEmpty'];

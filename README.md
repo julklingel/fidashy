@@ -95,6 +95,9 @@ source appear at once and nothing has to be copied.
   the form.
 - Charts load when they scroll into view. `ChartCache` keeps their data until the catalog is refreshed,
   so every change to the database has to call `catalog.refresh()`. Open charts then update.
+- A right click on a point opens its rows in a window of their own (`routes/rows`).
+  `features/chart/drill.ts` turns the point into filters, so the window is a filtered table. The main
+  window makes all changes and announces them to the others (`catalog/changes.ts`).
 - `features/chart` draws a chart and has its form. `features/dashboard` only arranges cards, and
   `grid.ts` has the rules for that without any interface code.
 

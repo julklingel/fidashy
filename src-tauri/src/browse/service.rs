@@ -19,6 +19,8 @@ pub struct Views(Arc<Mutex<HashMap<String, OpenView>>>);
 
 #[derive(Clone)]
 struct OpenView {
+    /// Label of the window that shows it.
+    window: String,
     segments: Vec<Segment>,
     /// Scratch table that lists row ids in display order. Without one, the position is the row id.
     order: Option<String>,
@@ -51,7 +53,7 @@ impl Views {
     }
 }
 
-pub fn open(state: &AppState, views: &Views, query: &Query) -> AppResult<View> {
+pub fn open(state: &AppState, views: &Views, window: &str, query: &Query) -> AppResult<View> {
     let connection = state.db.reader()?;
     let columns = database::table_columns(&connection, &query.table)?;
     let segments = segments(&connection, &query.table)?;
@@ -66,7 +68,7 @@ pub fn open(state: &AppState, views: &Views, query: &Query) -> AppResult<View> {
         let row_count = materialize(&connection, query, &columns, &segments, &order)?;
         (Some(order), row_count)
     };
-    views.with(|open| open.insert(id.clone(), OpenView { segments, order }));
+    views.with(|open| open.insert(id.clone(), OpenView { window: window.into(), segments, order }));
     Ok(View { id, row_count })
 }
 
@@ -155,6 +157,14 @@ pub fn close(state: &AppState, views: &Views, id: &str) -> AppResult<()> {
         state.db.reader()?.execute_batch(&format!("DROP TABLE IF EXISTS {order}"))?;
     }
     Ok(())
+}
+
+/// Closes what a window left open. A window that closes cannot do this itself.
+pub fn close_all(state: &AppState, views: &Views, window: &str) -> AppResult<()> {
+    let ids: Vec<_> = views.with(|open| {
+        open.iter().filter(|(_, view)| view.window == window).map(|(id, _)| id.clone()).collect()
+    });
+    ids.iter().try_for_each(|id| close(state, views, id))
 }
 
 /// Stores the ids of matching rows in display order and returns how many there are.
@@ -248,7 +258,7 @@ mod tests {
     #[test]
     fn pages_through_the_plain_table() {
         let (state, views, _dir) = setup();
-        let view = open(&state, &views, &query(None, &[])).unwrap();
+        let view = open(&state, &views, "main", &query(None, &[])).unwrap();
         assert_eq!(view.row_count, 300_000);
         let rows = fetch(&state, &views, &view.id, 299_998, 100).unwrap();
         assert_eq!(first_column(&rows), ["299998", "299999"]);
@@ -259,7 +269,7 @@ mod tests {
     #[test]
     fn sorts_with_empty_values_last_and_stays_stable() {
         let (state, views, _dir) = setup();
-        let view = open(&state, &views, &query(Some(("label", true)), &[])).unwrap();
+        let view = open(&state, &views, "main", &query(Some(("label", true)), &[])).unwrap();
         let rows = fetch(&state, &views, &view.id, 0, 2).unwrap();
         assert_eq!(first_column(&rows), ["99999", "99998"]);
         let rows = fetch(&state, &views, &view.id, 299_998, 5).unwrap();
@@ -273,10 +283,21 @@ mod tests {
     }
 
     #[test]
+    fn a_closed_window_leaves_no_views() {
+        let (state, views, _dir) = setup();
+        let sorted = query(Some(("n", true)), &[]);
+        let other = open(&state, &views, "rows-1", &sorted).unwrap();
+        let own = open(&state, &views, "main", &sorted).unwrap();
+        close_all(&state, &views, "rows-1").unwrap();
+        assert!(fetch(&state, &views, &other.id, 0, 1).is_err());
+        assert!(fetch(&state, &views, &own.id, 0, 1).is_ok());
+    }
+
+    #[test]
     fn filters() {
         let (state, views, _dir) = setup();
         let count = |filters: &[(&str, Operator, &str)]| {
-            open(&state, &views, &query(None, filters)).map(|view| view.row_count)
+            open(&state, &views, "main", &query(None, filters)).map(|view| view.row_count)
         };
         assert_eq!(count(&[("label", Operator::Contains, "ITEM 29999")]).unwrap(), 10);
         assert_eq!(count(&[("label", Operator::IsEmpty, "")]).unwrap(), 30_000);
@@ -287,6 +308,8 @@ mod tests {
             count(&[("n", Operator::GreaterThan, "10"), ("n", Operator::LessThan, "13")]).unwrap(),
             2
         );
+        assert_eq!(count(&[("n", Operator::AtLeast, "299990")]).unwrap(), 10);
+        assert_eq!(count(&[("label", Operator::Equals, "Item 1 ")]).unwrap(), 0);
         let either = [("n", Operator::Equals, "7"), ("n", Operator::Equals, "9")];
         assert_eq!(count(&either).unwrap(), 2);
         assert_eq!(count(&[either[0], either[1], ("n", Operator::LessThan, "8")]).unwrap(), 1);
@@ -299,7 +322,7 @@ mod tests {
     fn tables_with_deleted_rows_page_correctly() {
         let (state, views, _dir) = setup();
         state.db.writer().execute_batch("DELETE FROM t WHERE n < 5").unwrap();
-        let view = open(&state, &views, &query(None, &[])).unwrap();
+        let view = open(&state, &views, "main", &query(None, &[])).unwrap();
         let rows = fetch(&state, &views, &view.id, 0, 2).unwrap();
         assert_eq!(first_column(&rows), ["5", "6"]);
     }
@@ -325,7 +348,7 @@ mod tests {
         crate::link::create(&state, "both", &definition).unwrap();
         let page = |sort, filters: &[_], offset| {
             let query = Query { table: "both".into(), ..query(sort, filters) };
-            let view = open(&state, &views, &query).unwrap();
+            let view = open(&state, &views, "main", &query).unwrap();
             let rows = fetch(&state, &views, &view.id, offset, 3).unwrap();
             let numbers = first_column(&rows).iter().map(|n| n.parse().unwrap()).collect();
             (view.row_count, numbers)

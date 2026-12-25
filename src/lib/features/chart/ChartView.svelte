@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { ChartSpec } from '#lib/api/index.ts';
+	import type { ChartSpec, Filter } from '#lib/api/index.ts';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
 	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
 	import { ChartFeed, useChartCache } from './chart-feed.svelte.ts';
@@ -10,10 +10,12 @@
 		spec: ChartSpec;
 		/** Charts that nobody sees do not have to read their data. */
 		visible?: boolean;
+		/** Offers to show the rows behind a point, which these filters find. */
+		ondrill?: (name: string, filters: Filter[]) => void;
 	}
 
 	/** A chart that follows its table. */
-	let { spec, visible = true }: Props = $props();
+	let { spec, visible = true, ondrill }: Props = $props();
 
 	const catalog = useCatalog();
 	const feed = new ChartFeed(useChartCache());
@@ -36,7 +38,7 @@
 			{feed.spec.filters.length > 0 ? 'No row fits the filters.' : 'There is nothing to show yet.'}
 		</p>
 	{:else}
-		<ChartPlot spec={feed.spec} data={feed.data} />
+		<ChartPlot spec={feed.spec} data={feed.data} {ondrill} />
 	{/if}
 	{#if note}
 		<p class="shrink-0 truncate text-center text-xs text-muted-foreground" title={note}>{note}</p>

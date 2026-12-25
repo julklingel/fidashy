@@ -1,11 +1,18 @@
 import { SvelteMap } from 'svelte/reactivity';
-import { browse, messageOf, type Filter, type Row, type Sort } from '#lib/api/index.ts';
+import { browse, messageOf, type Filter, type Row, type Sort, type Table } from '#lib/api/index.ts';
+import { count, formatNumber } from '#lib/format.ts';
 import type { Range } from './virtual.ts';
 
 const PAGE_SIZE = 200;
 const MAX_PAGES = 60;
 /** Waiting briefly skips the pages that only fly past while dragging the scrollbar. */
 const SETTLE_MS = 40;
+
+/** “5 of 200 rows” */
+export const describeRows = (view: TableView, table: Table) =>
+	view.filters.length > 0
+		? `${formatNumber(view.rowCount)} of ${count(table.rowCount, 'row')}`
+		: count(table.rowCount, 'row');
 
 /** One table with its current sorting and filters. Loads rows as they come into view. */
 export class TableView {
@@ -23,7 +30,12 @@ export class TableView {
 	#timer: ReturnType<typeof setTimeout> | undefined;
 	#request = 0;
 
-	constructor(readonly table: string) {}
+	constructor(
+		readonly table: string,
+		filters: Filter[] = []
+	) {
+		this.filters = filters;
+	}
 
 	row(index: number): Row | undefined {
 		return this.#pages.get(Math.floor(index / PAGE_SIZE))?.[index % PAGE_SIZE];

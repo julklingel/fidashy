@@ -208,24 +208,28 @@ fn arrange(spec: &ChartSpec, axis: Axis, measure: &Measure, groups: Groups) -> C
     // Colors follow this order, so it should not change whenever the numbers do.
     series.sort_by_key(sort_key);
 
-    let empty = |x: Label| Point { x, values: vec![measure.without_rows(); series.len()] };
-    let mut index: HashMap<String, usize> = HashMap::new();
+    let empty = |x: Label, end: Option<String>| Point {
+        x,
+        end,
+        values: vec![measure.without_rows(); series.len()],
+    };
+    let mut index: HashMap<&str, usize> = HashMap::new();
     if let (Some(places), false) = (&axis.places, is_pie || groups.groups.is_empty()) {
         for place in places {
-            let value = axis.label(place.clone());
-            index.insert(value.clone(), points.len());
-            points.push(empty(Label::Value { value: Some(value) }));
+            index.insert(&place.start, points.len());
+            let x = Label::Value { value: Some(place.start.clone()) };
+            points.push(empty(x, Some(place.end.clone())));
         }
     }
     for group in groups.groups {
         let position = match &group.place {
-            Label::Value { value: Some(value) } => index.get(value).copied(),
+            Label::Value { value: Some(value) } => index.get(value.as_str()).copied(),
             _ => None,
         };
         let position = position.unwrap_or_else(|| {
             // Groups are sorted by place, so one without a value or beyond the limit is the last.
             if points.last().is_none_or(|point| point.x != group.place) {
-                points.push(empty(group.place.clone()));
+                points.push(empty(group.place.clone(), axis.end_of(&group.place)));
             }
             points.len() - 1
         });
@@ -489,6 +493,30 @@ mod tests {
         let check = |value| check_filters(&state, "t", &[filter("n", Operator::Equals, value)]);
         assert!(check("5").is_ok());
         assert!(matches!(check("five"), Err(AppError::Invalid(_))));
+    }
+
+    #[test]
+    fn filters_find_exactly_the_rows_of_a_point() {
+        let (state, _dir) = state(
+            "CREATE TABLE t AS SELECT range / 100 - 2 AS n,
+                 TIMESTAMP '2023-12-30 22:30:00' + INTERVAL (range * 37) MINUTE AS at
+             FROM range(1000);
+             INSERT INTO t VALUES ('infinity', NULL), (NULL, 'infinity')",
+        );
+        for (x, grain) in [("n", None), ("at", None), ("at", Some(Grain::Week))] {
+            let mut bars = spec(ChartKind::Bar, x, Aggregate::Count, None);
+            bars.grain = grain;
+            for point in data(&state, &bars).unwrap().points {
+                let mut rows = spec(ChartKind::Pie, "n", Aggregate::Count, None);
+                rows.filters = vec![
+                    filter(x, Operator::AtLeast, text(&point.x)),
+                    filter(x, Operator::LessThan, &point.end.unwrap()),
+                ];
+                let found = data(&state, &rows).unwrap().points;
+                let found: f64 = found.iter().map(|point| point.values[0].unwrap()).sum();
+                assert_eq!(Some(found), point.values[0], "{x} {:?}", point.x);
+            }
+        }
     }
 
     #[test]

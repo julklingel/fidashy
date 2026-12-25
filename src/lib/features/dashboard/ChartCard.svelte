@@ -1,12 +1,14 @@
 <script lang="ts">
 	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
 	import type { Attachment } from 'svelte/attachments';
+	import { toast } from 'svelte-sonner';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import type { Chart } from '#lib/api/index.ts';
+	import { messageOf, type Chart, type Filter } from '#lib/api/index.ts';
 	import { buttonVariants } from '#lib/components/ui/button/index.ts';
 	import * as Card from '#lib/components/ui/card/index.ts';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+	import { openRowsWindow } from '#lib/features/browse/rows-window.ts';
 	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
 	import ChartView from '#lib/features/chart/ChartView.svelte';
 	import { describeSpec } from '#lib/features/chart/spec.ts';
@@ -34,6 +36,12 @@
 			...chart.spec.filters.map((filter) => describeFilter(filter, table?.columns ?? []))
 		].join(', ')
 	);
+
+	function showRows(name: string, filters: Filter[]) {
+		openRowsWindow({ name, table: chart.spec.table, filters }).catch((error) =>
+			toast.error(messageOf(error))
+		);
+	}
 
 	let visible = $state(false);
 
@@ -91,6 +99,6 @@
 		</Card.Action>
 	</Card.Header>
 	<Card.Content class="min-h-0 flex-1">
-		<ChartView spec={chart.spec} {visible} />
+		<ChartView spec={chart.spec} {visible} ondrill={showRows} />
 	</Card.Content>
 </Card.Root>

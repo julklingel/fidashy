@@ -3,7 +3,7 @@
 
 use duckdb::Connection;
 
-use super::model::AxisKind;
+use super::model::{AxisKind, Label};
 use crate::core::charts::{ChartKind, ChartSpec, Grain};
 use crate::core::columns::ColumnType;
 use crate::core::database::{TableColumn, quote};
@@ -94,6 +94,13 @@ impl Limits {
     }
 }
 
+/// A range or a period, with the values as the interface gets them.
+pub struct Place {
+    pub start: String,
+    /// Start of the next place, which is not part of this one.
+    pub end: String,
+}
+
 pub struct Axis {
     pub kind: AxisKind,
     /// SQL that turns a row into its place on the axis. `NULL` is a place of its own for names.
@@ -103,7 +110,7 @@ pub struct Axis {
     /// The most places that are shown, by size. Other axes are limited by their steps.
     pub max_places: Option<usize>,
     /// All places in order, also those without rows. Missing if only places with rows are shown.
-    pub places: Option<Vec<String>>,
+    pub places: Option<Vec<Place>>,
     pub skipped_rows: u64,
 }
 
@@ -124,16 +131,16 @@ impl Axis {
         }
     }
 
+    /// Where a range or period ends.
+    pub fn end_of(&self, label: &Label) -> Option<String> {
+        let Label::Value { value: Some(start) } = label else { return None };
+        self.places.iter().flatten().find(|place| place.start == *start).map(|p| p.end.clone())
+    }
+
     /// The value of a place as the interface gets it.
     pub fn label(&self, key: String) -> String {
         match self.kind {
-            AxisKind::Ranges { step } => {
-                let index: f64 = key.parse().unwrap_or_default();
-                // Dividing by a whole number avoids 0.30000000000000004.
-                let value = if step < 1.0 { index / (1.0 / step).round() } else { index * step };
-                // Adding zero turns “-0” into “0”.
-                (value + 0.0).to_string()
-            }
+            AxisKind::Ranges { step } => range_label(step, key.parse().unwrap_or_default()),
             _ => key,
         }
     }
@@ -190,10 +197,50 @@ fn numbers(
     }
 
     let step = range_step((extent.max - extent.min) / limits.ranges as f64);
-    let (first, last) = ((extent.min / step).floor(), (extent.max / step).floor());
-    let indexes = (0..=(last - first) as usize).map(|i| (first + i as f64).to_string()).collect();
-    let key = format!("floor({value} / {step:?})");
-    Ok(axis(AxisKind::Ranges { step }, key, Some(indexes)))
+    let (first, last) = (range_index(step, extent.min), range_index(step, extent.max));
+    let ranges = (0..=(last - first) as usize)
+        .map(|i| first + i as f64)
+        .map(|i| Place { start: range_label(step, i), end: range_label(step, i + 1.0) })
+        .collect();
+    let key = range_key(step, &value);
+    Ok(axis(AxisKind::Ranges { step }, key, Some(ranges)))
+}
+
+/// Where a range starts. Dividing by a whole number avoids 0.30000000000000004.
+fn range_start(step: f64, index: f64) -> f64 {
+    let start = if step < 1.0 { index / (1.0 / step).round() } else { index * step };
+    // Adding zero turns “-0” into “0”.
+    start + 0.0
+}
+
+fn range_label(step: f64, index: f64) -> String {
+    range_start(step, index).to_string()
+}
+
+/// The range that a value is in. Dividing alone is not exact: 0.3 / 0.1 is a little less than 3.
+fn range_index(step: f64, value: f64) -> f64 {
+    let index = (value / step).floor();
+    if value >= range_start(step, index + 1.0) {
+        index + 1.0
+    } else if value < range_start(step, index) {
+        index - 1.0
+    } else {
+        index
+    }
+}
+
+/// `range_index` in SQL.
+fn range_key(step: f64, value: &str) -> String {
+    let index = format!("floor({value} / {step:?})");
+    let start = |index: &str| match step < 1.0 {
+        true => format!("({index}) / {:?}", (1.0 / step).round()),
+        false => format!("({index}) * {step:?}"),
+    };
+    format!(
+        "{index} + CASE WHEN {value} >= {} THEN 1 WHEN {value} < {} THEN -1 ELSE 0 END",
+        start(&format!("{index} + 1")),
+        start(&index),
+    )
 }
 
 /// The next larger step that is easy to read: 1, 2 or 5 with any number of zeros.
@@ -230,17 +277,18 @@ fn time(
     let text = |value: &str| format!("strftime({value}, '%Y-%m-%dT%H:%M:%S')");
     let places = connection
         .prepare(&format!(
-            "SELECT {} FROM (
+            "SELECT {}, {} FROM (
                  SELECT unnest(generate_series({}, {}, INTERVAL '{}')) AS place
                  FROM (SELECT min({name}) AS first, max({name}) AS last
                        FROM {rows} WHERE {condition})
              ) ORDER BY place",
             text("place"),
+            text(&format!("place + INTERVAL '{}'", grain.interval())),
             bucket("first"),
             bucket("last"),
             grain.interval(),
         ))?
-        .query_map([], |row| row.get(0))?
+        .query_map([], |row| Ok(Place { start: row.get(0)?, end: row.get(1)? }))?
         .collect::<Result<_, _>>()?;
     Ok(Axis {
         kind: AxisKind::Time { grain },
@@ -284,5 +332,15 @@ mod tests {
         assert_eq!(range_step(812.0), 1_000.0);
         assert_eq!(range_step(0.013), 0.02);
         assert_eq!(range_step(0.07), 0.1);
+    }
+
+    #[test]
+    fn values_are_in_the_range_that_starts_with_them() {
+        for step in [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 50.0] {
+            for index in -300..300 {
+                let index = f64::from(index);
+                assert_eq!(range_index(step, range_start(step, index)), index);
+            }
+        }
     }
 }

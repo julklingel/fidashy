@@ -23,6 +23,7 @@ pub enum Operator {
     NotEquals,
     GreaterThan,
     LessThan,
+    AtLeast,
     IsEmpty,
     IsNotEmpty,
 }
@@ -50,8 +51,17 @@ pub fn condition(columns: &[TableColumn], filters: &[Filter]) -> AppResult<Optio
 
 fn single(column: &TableColumn, filter: &Filter) -> AppResult<String> {
     let name = quote(&column.name);
+    // Text without content counts as empty.
+    let content = match column.kind {
+        ColumnType::Text => format!("nullif(CAST({name} AS VARCHAR), '')"),
+        _ => name.clone(),
+    };
     let comparison = |sign: &str| -> AppResult<String> {
-        let value = filter.value.trim();
+        let value = match column.kind {
+            // Spaces belong to a text, and are only in the way everywhere else.
+            ColumnType::Text => &filter.value,
+            _ => filter.value.trim(),
+        };
         check_value(column, value)?;
         let sql_type = match column.kind {
             // Whole numbers are compared exactly, since large ones lose digits as decimals.
@@ -72,8 +82,9 @@ fn single(column: &TableColumn, filter: &Filter) -> AppResult<String> {
         Operator::NotEquals => comparison("IS DISTINCT FROM"),
         Operator::GreaterThan => comparison(">"),
         Operator::LessThan => comparison("<"),
-        Operator::IsEmpty => Ok(format!("{name} IS NULL")),
-        Operator::IsNotEmpty => Ok(format!("{name} IS NOT NULL")),
+        Operator::AtLeast => comparison(">="),
+        Operator::IsEmpty => Ok(format!("{content} IS NULL")),
+        Operator::IsNotEmpty => Ok(format!("{content} IS NOT NULL")),
     }
 }
 

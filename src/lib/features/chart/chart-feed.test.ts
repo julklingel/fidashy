@@ -16,7 +16,7 @@ const spec = (table: string): ChartSpec => ({
 const result = (rows: number): ChartData => ({
 	axis: { type: 'names' },
 	series: [{ type: 'value', value: null }],
-	points: [{ x: { type: 'value', value: 'Rome' }, values: [rows] }],
+	points: [{ x: { type: 'value', value: 'Rome' }, end: null, values: [rows] }],
 	hiddenValues: 0,
 	negativeValues: 0,
 	skippedRows: 0

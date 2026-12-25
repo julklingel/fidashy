@@ -1,14 +1,24 @@
 <script lang="ts">
-	import { PieChart } from 'layerchart';
+	import { PieChart, type ChartState } from 'layerchart';
+	import type { PointRef } from './drill.ts';
 	import type { Plot } from './plot.ts';
 	import PlotTooltip from './PlotTooltip.svelte';
+	import { underPointer } from './pointer.ts';
 
 	let { plot }: { plot: Plot } = $props();
 
 	const names = $derived(new Map(plot.rows.map((row) => [row.key, row.label])));
+
+	let chart = $state<ChartState>();
+
+	export function pointAt(event: MouseEvent): PointRef | null {
+		const hit = underPointer(chart, event);
+		return hit && { point: Number(hit.row.key), series: null };
+	}
 </script>
 
 <PieChart
+	bind:context={chart}
 	data={plot.rows}
 	key="key"
 	label="label"

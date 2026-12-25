@@ -237,7 +237,14 @@ export interface EnrichOutcome extends SavedRows {
 // core/filters.rs
 
 export type FilterOperator =
-	'contains' | 'equals' | 'notEquals' | 'greaterThan' | 'lessThan' | 'isEmpty' | 'isNotEmpty';
+	| 'contains'
+	| 'equals'
+	| 'notEquals'
+	| 'greaterThan'
+	| 'lessThan'
+	| 'atLeast'
+	| 'isEmpty'
+	| 'isNotEmpty';
 
 export interface Filter {
 	column: string;

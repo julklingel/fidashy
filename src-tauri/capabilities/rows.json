@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "rows",
+  "description": "Capabilities of the windows that show the rows behind a chart",
+  "windows": ["rows-*"],
+  "permissions": ["core:default"]
+}

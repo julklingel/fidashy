@@ -35,7 +35,10 @@
 
 	async function add(event: SubmitEvent) {
 		event.preventDefault();
-		error = await onchange([...filters, { column: columnName, operator, value }]);
+		error = await onchange([
+			...filters,
+			{ column: columnName, operator, value: operator === 'contains' ? value : value.trim() }
+		]);
 		if (error) return;
 		open = false;
 		value = '';

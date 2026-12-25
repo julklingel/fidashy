@@ -4,4 +4,4 @@ pub mod controller;
 mod model;
 mod service;
 
-pub use service::Views;
+pub use service::{Views, close_all};
