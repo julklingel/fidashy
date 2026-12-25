@@ -8,11 +8,13 @@
 	import { mode, toggleMode } from 'mode-watcher';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import Logo from '#lib/components/Logo.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.ts';
 	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
 	import { useImportSession } from '#lib/features/import/session.svelte.ts';
 	import { formatCompact } from '#lib/format.ts';
+	import { SPLASH_TARGET } from './splash.ts';
 
 	const catalog = useCatalog();
 	const session = useImportSession();
@@ -22,7 +24,10 @@
 
 <Sidebar.Root>
 	<Sidebar.Header class="gap-3 p-3">
-		<span class="px-1 text-base font-semibold tracking-tight">Fidashy</span>
+		<div class="flex items-center gap-2.5">
+			<Logo class="size-7 shrink-0" {...{ [SPLASH_TARGET]: '' }} />
+			<span class="text-base font-semibold tracking-tight">Fidashy</span>
+		</div>
 		<Button href={resolve('/import')} class="w-full">
 			<PlusIcon data-icon="inline-start" />
 			{session.files.length > 0 ? 'Continue import' : 'Import CSV'}
