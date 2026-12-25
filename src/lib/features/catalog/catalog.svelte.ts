@@ -1,5 +1,5 @@
 import { createContext } from 'svelte';
-import { catalog, messageOf, type Table } from '#lib/api/index.ts';
+import { catalog, messageOf, type Position, type Table } from '#lib/api/index.ts';
 
 /** The tables in the database, shared by the whole app. */
 export class Catalog {
@@ -30,6 +30,33 @@ export class Catalog {
 	async drop(name: string) {
 		await catalog.drop(name);
 		await this.refresh();
+	}
+
+	/** Remembers where tables are in the structure view, which shows them there right away. */
+	async savePositions(positions: ReadonlyMap<string, Position>) {
+		this.tables = this.tables.map((table) => ({
+			...table,
+			position: positions.get(table.name) ?? table.position
+		}));
+		await catalog.savePositions(
+			Array.from(positions, ([table, position]) => ({ table, ...position }))
+		);
+	}
+
+	async resetPositions() {
+		await catalog.resetPositions();
+		await this.refresh();
+	}
+
+	/** Names of the linked tables that read from a table, or only from one of its columns. */
+	linkedTo(table: string, column?: string): string[] {
+		return this.tables
+			.filter(({ linked }) =>
+				linked?.columns.some(({ links }) =>
+					links.some((l) => l.table === table && (column === undefined || l.column === column))
+				)
+			)
+			.map(({ name }) => name);
 	}
 
 	/** A name based on `wanted` that no table has yet. */

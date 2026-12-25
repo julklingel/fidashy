@@ -4,17 +4,20 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { messageOf } from '#lib/api/index.ts';
+	import { messageOf, type Table } from '#lib/api/index.ts';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
 	import { Button, buttonVariants } from '#lib/components/ui/button/index.ts';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
+	import { quoted } from '#lib/format.ts';
 	import { useCatalog } from './catalog.svelte.ts';
 
-	let { name }: { name: string } = $props();
+	let { table }: { table: Table } = $props();
 
 	const catalog = useCatalog();
+	const name = $derived(table.name);
+	const users = $derived(catalog.linkedTo(name));
 	const isOpen = $derived(
 		page.url.pathname.endsWith('/table') && page.url.searchParams.get('name') === name
 	);
@@ -66,6 +69,13 @@
 	</DropdownMenu.Trigger>
 	<DropdownMenu.Content align="end">
 		<DropdownMenu.Group>
+			{#if table.linked}
+				<DropdownMenu.Item
+					onSelect={() => goto(`${resolve('/link')}?table=${encodeURIComponent(name)}`)}
+				>
+					Edit links…
+				</DropdownMenu.Item>
+			{/if}
 			<DropdownMenu.Item onSelect={startRenaming}>Rename…</DropdownMenu.Item>
 			<DropdownMenu.Item variant="destructive" onSelect={() => (deleting = true)}>
 				Delete…
@@ -97,8 +107,16 @@
 		<AlertDialog.Header>
 			<AlertDialog.Title>Delete “{name}”?</AlertDialog.Title>
 			<AlertDialog.Description>
-				The table and all its rows are removed from Fidashy. This cannot be undone. Your CSV files
-				are not affected.
+				{#if table.linked}
+					The source tables keep all their rows, but the links between the columns are lost.
+				{:else}
+					The table and all its rows are removed from Fidashy. This cannot be undone. Your CSV files
+					are not affected.
+					{#if users.length > 0}
+						The rows also disappear from {quoted(users)}, which {users.length === 1 ? 'is' : 'are'} linked
+						to this table.
+					{/if}
+				{/if}
 			</AlertDialog.Description>
 		</AlertDialog.Header>
 		<AlertDialog.Footer>
