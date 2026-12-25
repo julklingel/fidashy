@@ -453,6 +453,7 @@ fn save(state: &AppState, table: &str, answers: &[Answer]) -> AppResult<()> {
         ),
         [],
     )?;
+    target.recalculate(&transaction)?;
     transaction.commit()?;
     Ok(())
 }

@@ -22,6 +22,14 @@ export const describeRows = (view: TableView, table: Table) =>
 		? `${formatNumber(view.rowCount)} of ${count(table.rowCount, 'row')}`
 		: count(table.rowCount, 'row');
 
+/** How an open table starts. */
+export interface ViewStart {
+	sort: Sort | null;
+	filters: Filter[];
+	/** A column that should be on screen. */
+	revealed: string | null;
+}
+
 /** One table with its current sorting and filters. Loads rows as they come into view. */
 export class TableView {
 	sort = $state.raw<Sort | null>(null);
@@ -40,8 +48,10 @@ export class TableView {
 
 	constructor(
 		readonly table: string,
-		filters: Filter[] = []
+		filters: Filter[] = [],
+		sort: Sort | null = null
 	) {
+		this.sort = sort;
 		this.filters = filters;
 	}
 

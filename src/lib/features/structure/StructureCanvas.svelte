@@ -1,6 +1,13 @@
 <script lang="ts">
 	import { toast } from 'svelte-sonner';
-	import { messageOf, type ColumnLink, type Position, type Table } from '#lib/api/index.ts';
+	import {
+		messageOf,
+		type ColumnLink,
+		type Position,
+		type Table,
+		type TableColumn
+	} from '#lib/api/index.ts';
+	import FormulaDialog from '#lib/features/calculate/FormulaDialog.svelte';
 	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
 	import { columnKey, relatedColumns, sharedColumns } from '#lib/features/catalog/links.ts';
 	import { cn } from '#lib/utils.ts';
@@ -21,6 +28,9 @@
 
 	const catalog = useCatalog();
 	const actions = new ColumnActions(catalog);
+
+	/** The calculated column whose formula is open. */
+	let formula = $state.raw<{ table: Table; column: TableColumn } | null>(null);
 
 	let viewport = $state<HTMLElement>();
 	let width = $state(0);
@@ -139,6 +149,7 @@
 					onnudge={(dx, dy) => nudge(table.name, dx, dy)}
 					onhover={(column) => (hovered = column === null ? null : { table: table.name, column })}
 					onchangetype={(column, type) => actions.changeType(table, column, type)}
+					oneditformula={(column) => (formula = { table, column })}
 					ondelete={(column) => (actions.deleting = { table, column })}
 				/>
 			{/each}
@@ -148,3 +159,13 @@
 
 <DeleteColumnDialog {actions} />
 <ChangeTypeDialog {actions} />
+{#if formula}
+	<FormulaDialog
+		{...formula}
+		onsaved={() => {
+			formula = null;
+			void catalog.refresh();
+		}}
+		onclose={() => (formula = null)}
+	/>
+{/if}

@@ -1,9 +1,27 @@
 <script lang="ts">
-	import { onDestroy } from 'svelte';
-	import type { Filter, Sort, Table } from '#lib/api/index.ts';
+	import { onDestroy, tick, type Snippet } from 'svelte';
+	import { toast } from 'svelte-sonner';
+	import {
+		messageOf,
+		type ColumnPlace,
+		type Filter,
+		type Sort,
+		type Table,
+		type TableColumn
+	} from '#lib/api/index.ts';
 	import * as Alert from '#lib/components/ui/alert/index.ts';
+	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
 	import FilterBar from '#lib/features/filter/FilterBar.svelte';
+	import {
+		moveColumn,
+		placesOf,
+		setHidden,
+		shownColumns,
+		type Direction
+	} from './column-layout.ts';
 	import DataGrid from './DataGrid.svelte';
+	import HeaderMenu from './HeaderMenu.svelte';
+	import HiddenColumns from './HiddenColumns.svelte';
 	import type { TableView } from './table-view.svelte.ts';
 
 	interface Props {
@@ -13,21 +31,64 @@
 		/** Passed on to the grid. */
 		editable?: ReadonlySet<string>;
 		onedit?: (index: number, cell: HTMLElement) => void;
+		/** Lets the user move and hide columns. */
+		arrangeable?: boolean;
+		/** More items for the menu of a column, or `null` for a click next to the columns. */
+		columnActions?: Snippet<[TableColumn | null]>;
+		/** More buttons next to the filters. */
+		tools?: Snippet;
+		/** A column that should be on screen at the start. */
+		revealed?: string | null;
 	}
 
 	/** The rows of a table, with its filters above. */
-	let { table, view, editable, onedit }: Props = $props();
+	let {
+		table,
+		view,
+		editable,
+		onedit,
+		arrangeable = false,
+		columnActions,
+		tools,
+		revealed = null
+	}: Props = $props();
+
+	const catalog = useCatalog();
+	const places = $derived(placesOf(table.columns, catalog.layoutOf(table)));
+	const shown = $derived(shownColumns(table.columns, places));
+	const hidden = $derived(places.filter(({ hidden }) => hidden).map(({ column }) => column));
 
 	let grid = $state<DataGrid>();
 
 	// Whoever shows this creates a new one for every view, so the first value is the right one.
 	// svelte-ignore state_referenced_locally
-	void view.open();
+	void view.open().then(() => {
+		if (revealed) void reveal(revealed);
+	});
 	onDestroy(() => view.close());
 
 	async function sort(next: Sort | null) {
 		if (await view.open(next)) grid?.scrollToTop();
 	}
+
+	async function reveal(column: string) {
+		await tick();
+		grid?.reveal(column);
+	}
+
+	export async function arrange(next: ColumnPlace[], column?: string) {
+		const saving = catalog.saveLayout(table, next);
+		if (column) void reveal(column);
+		try {
+			await saving;
+		} catch (error) {
+			toast.error(messageOf(error));
+		}
+	}
+
+	const move = (column: string, to: Direction) => arrange(moveColumn(places, column, to), column);
+	const hide = (column: string) => arrange(setHidden(places, [column], true));
+	const show = (columns: string[]) => arrange(setHidden(places, columns, false), columns[0]);
 
 	export async function filter(next: Filter[]): Promise<string | null> {
 		if (!(await view.open(view.sort, next))) {
@@ -41,8 +102,24 @@
 	}
 </script>
 
-<div class="flex shrink-0 items-center border-b px-3 py-2">
+{#snippet headerMenu(target: string | null)}
+	<HeaderMenu
+		column={table.columns.find(({ name }) => name === target) ?? null}
+		shown={shown.map(({ name }) => name)}
+		{hidden}
+		actions={columnActions}
+		onmove={move}
+		onhide={hide}
+		onshow={show}
+	/>
+{/snippet}
+
+<div class="flex shrink-0 items-start gap-3 border-b px-3 py-2">
 	<FilterBar {table} filters={view.filters} onchange={filter} />
+	<div class="ml-auto flex shrink-0 items-center gap-1.5">
+		{#if arrangeable && hidden.length > 0}<HiddenColumns {hidden} onshow={show} />{/if}
+		{@render tools?.()}
+	</div>
 </div>
 
 {#if view.error}
@@ -57,5 +134,13 @@
 		{view.filters.length > 0 ? 'No row fits these filters.' : 'This table has no rows.'}
 	</p>
 {:else}
-	<DataGrid bind:this={grid} {view} columns={table.columns} onsort={sort} {editable} {onedit} />
+	<DataGrid
+		bind:this={grid}
+		{view}
+		columns={shown}
+		onsort={sort}
+		{editable}
+		{onedit}
+		headerMenu={arrangeable ? headerMenu : undefined}
+	/>
 {/if}

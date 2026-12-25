@@ -3,3 +3,9 @@
 pub mod controller;
 mod model;
 mod service;
+
+#[cfg(test)]
+pub use {
+    model::{AppendPlan, EnrichPlan, SharedValues},
+    service::{append, enrich},
+};

@@ -6,14 +6,29 @@
 	import TableBrowser from '#lib/features/browse/TableBrowser.svelte';
 	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
 
+	import type { ViewStart } from '#lib/features/browse/table-view.svelte.ts';
+
 	const catalog = useCatalog();
 	const table = $derived(catalog.get(page.url.searchParams.get('name')));
+
+	/** Used once, by the next browser. */
+	let next: (ViewStart & { table: string }) | null = null;
+
+	function takeStart(name: string): ViewStart | null {
+		const start = next?.table === name ? next : null;
+		next = null;
+		return start;
+	}
 </script>
 
 {#if table}
 	<!-- Changed content gets a fresh view too, because row positions no longer match. -->
 	{#key table}
-		<TableBrowser {table} />
+		<TableBrowser
+			{table}
+			start={takeStart(table.name)}
+			onrestart={(start) => (next = { ...start, table: table.name })}
+		/>
 	{/key}
 {:else if catalog.loaded}
 	<Empty.Root class="h-full">

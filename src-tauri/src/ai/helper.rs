@@ -294,7 +294,7 @@ impl Writer for ModelJudge<'_> {
         tokens.extend(self.plain(request));
         tokens.extend(self.template(ANSWER));
         if tokens.len() + MAX_TEXT > CONTEXT {
-            return Err(AppError::invalid("The table has too much text for the AI."));
+            return Err(AppError::invalid("This is too much text for the AI."));
         }
         self.read(&tokens)?;
         let mut sampler = LlamaSampler::chain_simple([
@@ -332,6 +332,16 @@ fn probabilities(scores: &[f32]) -> Vec<f32> {
 
 fn failure(error: impl std::fmt::Display) -> AppError {
     AppError::Internal(format!("The AI model could not be used: {error}"))
+}
+
+/// Gives a test the real model, whose path is in `FIDASHY_MODEL`.
+#[cfg(test)]
+pub fn with_model<T>(test: impl FnOnce(&mut (dyn Writer + '_)) -> T) -> T {
+    let path = std::env::var_os("FIDASHY_MODEL").expect("path of the model");
+    let mut backend = LlamaBackend::init().unwrap();
+    backend.void_logs();
+    let model = LlamaModel::load_from_file(&backend, path, &LlamaModelParams::default()).unwrap();
+    test(&mut ModelJudge::new(&backend, &model).unwrap())
 }
 
 #[cfg(test)]
