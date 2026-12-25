@@ -53,16 +53,31 @@ Each feature is a module with the same parts:
 - `service.rs` has the logic and its tests. It knows nothing about Tauri.
 - `model.rs` has the types that cross the boundary to the interface.
 
-| Module     | Job                                                                        |
-| ---------- | -------------------------------------------------------------------------- |
-| `core`     | Database, staging, column types, key matching, duplicates. No feature code |
-| `analysis` | Reads a CSV file and finds its layout and column types                     |
-| `merge`    | Suggests and runs a merge of several files                                 |
-| `enrich`   | Appends all or only new rows to a table, or matches rows on a key          |
-| `catalog`  | Lists, creates, renames and deletes tables                                 |
-| `browse`   | Serves pages of rows, sorted and filtered                                  |
+| Module      | Job                                                                        |
+| ----------- | -------------------------------------------------------------------------- |
+| `core`      | Database, staging, column types, key matching, duplicates. No feature code |
+| `analysis`  | Reads a CSV file and finds its layout and column types                     |
+| `merge`     | Suggests and runs a merge of several files                                 |
+| `enrich`    | Appends all or only new rows to a table, or matches rows on a key          |
+| `catalog`   | Lists, creates, renames and deletes tables                                 |
+| `browse`    | Serves pages of rows, sorted and filtered                                  |
+| `chart`     | Turns a table into the few points that a chart draws                       |
+| `dashboard` | Stores dashboards, their charts and where the cards are                    |
 
 Features may use `core`, but not each other.
+
+### Dashboards and charts
+
+- A chart stores its table and columns by name (`ChartSpec` in `core/charts.rs`), never any data.
+  Renaming a table updates its charts in the same transaction. A chart whose table or column is gone
+  says so and can be connected again.
+- `chart` lets DuckDB aggregate the rows. `chart/axis.rs` limits the points: it
+  groups dates by day, month or year, puts numbers into ranges, and keeps the largest names. The
+  interface gets at most 2,000 points per line, no matter how large the table is.
+- Charts load when they scroll into view. `ChartCache` keeps their data until the catalog is refreshed,
+  so every change to the database has to call `catalog.refresh()`. Open charts then update.
+- `features/chart` draws a chart and has its form. `features/dashboard` only arranges cards, and
+  `grid.ts` has the rules for that without any interface code.
 
 ### Frontend: `src/lib`
 

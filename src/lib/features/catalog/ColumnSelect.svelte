@@ -7,10 +7,12 @@
 		columns: Column[];
 		value: string;
 		label: string;
+		/** Offers to choose nothing, under this name. */
+		emptyLabel?: string;
 		onchange: (name: string) => void;
 	}
 
-	let { columns, value, label, onchange }: Props = $props();
+	let { columns, value, label, emptyLabel, onchange }: Props = $props();
 
 	const selected = $derived(columns.find((column) => column.name === value));
 </script>
@@ -23,11 +25,16 @@
 				<span class="truncate">{selected.name}</span>
 			</span>
 		{:else}
-			<span class="text-muted-foreground">Choose a column</span>
+			<span class="text-muted-foreground">{emptyLabel ?? 'Choose a column'}</span>
 		{/if}
 	</Select.Trigger>
 	<Select.Content class="max-h-72">
 		<Select.Group>
+			{#if emptyLabel}
+				<Select.Item value="" label={emptyLabel} class="text-muted-foreground">
+					{emptyLabel}
+				</Select.Item>
+			{/if}
 			{#each columns as column (column.name)}
 				<Select.Item value={column.name} label={column.name}>
 					<ColumnTypeIcon type={column.type} />

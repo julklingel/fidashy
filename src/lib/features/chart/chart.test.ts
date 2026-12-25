@@ -1,0 +1,121 @@
+import { describe, expect, it } from 'vitest';
+import type { ChartData, ChartSpec } from '#lib/api/index.ts';
+import { formatLabel, formatValue, omissions } from './labels.ts';
+import { toPlot } from './plot.ts';
+import { describeSpec, normalizeSpec, problems, suggestSpec, type ChartTable } from './spec.ts';
+
+const orders: ChartTable = {
+	name: 'orders',
+	columns: [
+		{ name: 'order_id', type: 'integer' },
+		{ name: 'shop', type: 'text' },
+		{ name: 'day', type: 'date' },
+		{ name: 'items', type: 'integer' },
+		{ name: 'price', type: 'decimal' }
+	]
+};
+
+const data = (changes: Partial<ChartData>): ChartData => ({
+	axis: { type: 'names' },
+	series: [{ type: 'value', value: null }],
+	points: [],
+	hiddenValues: 0,
+	negativeValues: 0,
+	skippedRows: 0,
+	...changes
+});
+
+const point = (value: string | null, ...values: (number | null)[]) => ({
+	x: { type: 'value' as const, value },
+	values
+});
+
+describe('spec', () => {
+	it('suggests columns that suit the kind of chart', () => {
+		expect(suggestSpec(orders, 'bar')).toMatchObject({ x: 'shop', y: 'price', aggregate: 'sum' });
+		expect(suggestSpec(orders, 'line')).toMatchObject({ x: 'day', y: 'price' });
+		const ids = { ...orders, columns: orders.columns.slice(0, 1) };
+		expect(suggestSpec(ids, 'pie')).toMatchObject({ x: 'order_id', y: null, aggregate: 'count' });
+	});
+
+	it('drops choices that do not apply', () => {
+		const spec: ChartSpec = {
+			...suggestSpec(orders, 'line'),
+			grain: 'month',
+			aggregate: 'average',
+			category: 'shop'
+		};
+		expect(normalizeSpec(spec, orders)).toEqual(spec);
+		expect(normalizeSpec({ ...spec, kind: 'pie', x: 'shop' }, orders)).toMatchObject({
+			grain: null,
+			aggregate: 'sum',
+			category: null
+		});
+		expect(normalizeSpec({ ...spec, y: null }, orders).aggregate).toBe('count');
+	});
+
+	it('finds columns that are gone', () => {
+		const spec = { ...suggestSpec(orders, 'bar'), category: 'day' };
+		expect(problems(spec, orders).size).toBe(0);
+		expect([...problems(spec, undefined)]).toEqual(['table']);
+		const less = { ...orders, columns: orders.columns.slice(0, 1) };
+		expect([...problems(spec, less)]).toEqual(['x', 'y', 'category']);
+	});
+
+	it('describes itself', () => {
+		const spec = suggestSpec(orders, 'bar');
+		expect(describeSpec({ ...spec, category: 'day' })).toBe('Total price by shop and day');
+		expect(describeSpec({ ...spec, y: null, aggregate: 'count' })).toBe('Number of rows by shop');
+	});
+});
+
+describe('labels', () => {
+	const label = (value: string) => ({ type: 'value' as const, value });
+
+	it('names periods', () => {
+		const name = (grain: 'month' | 'quarter' | 'decade') =>
+			formatLabel(label('2020-04-01T00:00:00'), { type: 'time', grain });
+		expect(name('month')).toBe('Apr 2020');
+		expect(name('quarter')).toBe('Q2 2020');
+		expect(name('decade')).toBe('2020 – 2029');
+	});
+
+	it('names ranges, empty cells and the rest', () => {
+		expect(formatLabel(label('0.3'), { type: 'ranges', step: 0.1 })).toBe('0.3 – 0.4');
+		expect(formatLabel({ type: 'value', value: null })).toBe('Empty');
+		expect(formatLabel({ type: 'other' })).toBe('Other');
+		expect(formatValue(0.00012345)).toBe('0.000123');
+	});
+
+	it('says what is missing', () => {
+		const spec = suggestSpec(orders, 'bar');
+		expect(omissions(spec, data({}))).toBeNull();
+		expect(
+			omissions(spec, data({ points: [point('a', 1)], hiddenValues: 1200, skippedRows: 1 }))
+		).toBe('Shows the 1 highest of 1,201 values. Leaves out 1 row without “shop”.');
+	});
+});
+
+it('turns data into rows', () => {
+	const plot = toPlot(
+		data({
+			axis: { type: 'time', grain: 'day' },
+			series: [{ type: 'value', value: 'Rome' }, { type: 'other' }],
+			points: [point('2024-01-31T00:00:00', 1, null)]
+		}),
+		'Total price'
+	);
+	expect(plot.series).toEqual([
+		{ key: 's0', label: 'Rome', color: 'var(--chart-1)' },
+		{ key: 's1', label: 'Other', color: 'var(--chart-other)' }
+	]);
+	expect(plot.rows[0]).toMatchObject({
+		s0: 1,
+		s1: null,
+		tick: 'Jan 31',
+		position: new Date('2024-01-31T00:00:00Z')
+	});
+	const single = toPlot(data({ points: [point(null, 1)] }), 'Total price');
+	expect(single.series[0]?.label).toBe('Total price');
+	expect(single.rows[0]?.label).toBe('Empty');
+});

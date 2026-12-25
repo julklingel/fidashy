@@ -9,10 +9,15 @@
 	import * as Sidebar from '#lib/components/ui/sidebar/index.ts';
 	import { Toaster } from '#lib/components/ui/sonner/index.ts';
 	import { Catalog, provideCatalog } from '#lib/features/catalog/catalog.svelte.ts';
+	import { ChartCache, provideChartCache } from '#lib/features/chart/chart-feed.svelte.ts';
+	import { Dashboards, provideDashboards } from '#lib/features/dashboard/dashboards.svelte.ts';
 	import { ImportSession, provideImportSession } from '#lib/features/import/session.svelte.ts';
 	import AppSidebar from '#lib/features/shell/AppSidebar.svelte';
 
 	let { children } = $props();
+
+	provideChartCache(new ChartCache());
+	void provideDashboards(new Dashboards()).refresh();
 
 	const catalog = provideCatalog(new Catalog());
 	const session = provideImportSession(new ImportSession(catalog));

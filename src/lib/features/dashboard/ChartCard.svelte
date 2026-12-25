@@ -1,0 +1,88 @@
+<script lang="ts">
+	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
+	import type { Attachment } from 'svelte/attachments';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import type { Chart } from '#lib/api/index.ts';
+	import { buttonVariants } from '#lib/components/ui/button/index.ts';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
+	import ChartView from '#lib/features/chart/ChartView.svelte';
+	import { describeSpec } from '#lib/features/chart/spec.ts';
+
+	interface Props {
+		chart: Chart;
+		/** Makes the header the handle for dragging. */
+		drag: Attachment<HTMLElement>;
+		onmovekey: (event: KeyboardEvent) => void;
+		onedit: () => void;
+		ondelete: () => void;
+	}
+
+	let { chart, drag, onmovekey, onedit, ondelete }: Props = $props();
+
+	const id = $props.id();
+	const catalog = useCatalog();
+	const title = $derived(chart.title || describeSpec(chart.spec));
+	const hasTable = $derived(catalog.get(chart.spec.table) !== undefined);
+
+	let visible = $state(false);
+
+	const watchVisibility: Attachment<HTMLElement> = (node) => {
+		const observer = new IntersectionObserver(
+			([entry]) => (visible = entry?.isIntersecting ?? false),
+			// Starts a little early, so that charts are often there when they scroll into view.
+			{ rootMargin: '200px' }
+		);
+		observer.observe(node);
+		return () => observer.disconnect();
+	};
+</script>
+
+<Card.Root size="sm" class="size-full" {@attach watchVisibility}>
+	<Card.Header class="cursor-grab touch-none active:cursor-grabbing" {@attach drag}>
+		<!-- The arrow keys do what dragging does. -->
+		<Card.Title class="truncate">
+			<button
+				type="button"
+				class="pointer-events-none max-w-full truncate rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+				aria-describedby="{id}-keys"
+				onkeydown={onmovekey}
+				{title}
+			>
+				{title}
+			</button>
+			<span id="{id}-keys" class="sr-only">
+				Arrow keys move the chart. With Shift they change its size.
+			</span>
+		</Card.Title>
+		<Card.Description class="truncate">{chart.spec.table}</Card.Description>
+		<Card.Action>
+			<DropdownMenu.Root>
+				<DropdownMenu.Trigger
+					class={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
+					aria-label="Actions for {title}"
+				>
+					<EllipsisIcon />
+				</DropdownMenu.Trigger>
+				<DropdownMenu.Content align="end">
+					<DropdownMenu.Group>
+						<DropdownMenu.Item onSelect={onedit}>Edit…</DropdownMenu.Item>
+						<DropdownMenu.Item
+							disabled={!hasTable}
+							onSelect={() =>
+								goto(`${resolve('/table')}?name=${encodeURIComponent(chart.spec.table)}`)}
+						>
+							Open table
+						</DropdownMenu.Item>
+						<DropdownMenu.Item variant="destructive" onSelect={ondelete}>Delete</DropdownMenu.Item>
+					</DropdownMenu.Group>
+				</DropdownMenu.Content>
+			</DropdownMenu.Root>
+		</Card.Action>
+	</Card.Header>
+	<Card.Content class="min-h-0 flex-1">
+		<ChartView spec={chart.spec} {visible} />
+	</Card.Content>
+</Card.Root>

@@ -10,6 +10,7 @@
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.ts';
 	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
+	import DashboardNav from '#lib/features/dashboard/DashboardNav.svelte';
 	import { useImportSession } from '#lib/features/import/session.svelte.ts';
 	import { formatCompact } from '#lib/format.ts';
 
@@ -69,6 +70,7 @@
 				</Sidebar.GroupContent>
 			</Sidebar.Group>
 		{/if}
+		<DashboardNav />
 	</Sidebar.Content>
 	<Sidebar.Footer>
 		<Button variant="ghost" size="sm" class="justify-start" onclick={toggleMode}>

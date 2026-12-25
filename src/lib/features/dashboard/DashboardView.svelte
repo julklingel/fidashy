@@ -1,0 +1,122 @@
+<script lang="ts">
+	import ChartColumnIcon from '@lucide/svelte/icons/chart-column';
+	import PlusIcon from '@lucide/svelte/icons/plus';
+	import { toast } from 'svelte-sonner';
+	import { resolve } from '$app/paths';
+	import { messageOf, type Chart, type ChartContent, type Dashboard } from '#lib/api/index.ts';
+	import * as Alert from '#lib/components/ui/alert/index.ts';
+	import { Button, buttonVariants } from '#lib/components/ui/button/index.ts';
+	import * as Empty from '#lib/components/ui/empty/index.ts';
+	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
+	import PageHeader from '#lib/features/shell/PageHeader.svelte';
+	import { count } from '#lib/format.ts';
+	import { Board } from './board.svelte.ts';
+	import CardGrid from './CardGrid.svelte';
+	import ChartCard from './ChartCard.svelte';
+	import ChartDialog from './ChartDialog.svelte';
+	import DashboardMenu from './DashboardMenu.svelte';
+
+	let { dashboard }: { dashboard: Dashboard } = $props();
+
+	const catalog = useCatalog();
+	// The page creates a new view for every dashboard, so the first value is the right one.
+	// svelte-ignore state_referenced_locally
+	const board = new Board(dashboard.id);
+	void board.load();
+
+	let scroller = $state<HTMLElement>();
+	/** What the form is open for. */
+	let editing = $state.raw<Chart | 'new' | null>(null);
+
+	const hasTables = $derived(catalog.tables.length > 0);
+
+	function save(content: ChartContent) {
+		return editing === 'new' || editing === null
+			? board.add(content)
+			: board.update(editing.id, content);
+	}
+
+	/** Changes that show their result right away only have to report when they fail. */
+	async function attempt(change: Promise<void>) {
+		try {
+			await change;
+		} catch (error) {
+			toast.error(messageOf(error));
+			await board.load();
+		}
+	}
+</script>
+
+<PageHeader
+	title={dashboard.name}
+	detail={board.charts.length > 0 ? count(board.charts.length, 'chart') : undefined}
+>
+	{#snippet actions()}
+		{#if board.charts.length > 0}
+			<Button size="sm" disabled={!hasTables} onclick={() => (editing = 'new')}>
+				<PlusIcon data-icon="inline-start" /> Add chart
+			</Button>
+		{/if}
+		<DashboardMenu {dashboard}>
+			{#snippet trigger({ props, icon })}
+				<button class={buttonVariants({ variant: 'ghost', size: 'icon-sm' })} {...props}>
+					{@render icon()}
+				</button>
+			{/snippet}
+		</DashboardMenu>
+	{/snippet}
+</PageHeader>
+
+<div class="min-h-0 flex-1 overflow-y-auto p-4" bind:this={scroller}>
+	{#if board.error}
+		<Alert.Root variant="destructive">
+			<Alert.Title>The charts could not be loaded</Alert.Title>
+			<Alert.Description>{board.error}</Alert.Description>
+		</Alert.Root>
+	{:else if board.loaded && board.charts.length === 0}
+		<Empty.Root class="h-full">
+			<Empty.Header>
+				<Empty.Media variant="icon"><ChartColumnIcon /></Empty.Media>
+				<Empty.Title>No charts yet</Empty.Title>
+				<Empty.Description>
+					{#if hasTables}
+						Add a chart and connect it to one of your tables.
+					{:else}
+						Charts show the data of your tables. Import a CSV file first.
+					{/if}
+				</Empty.Description>
+			</Empty.Header>
+			<Empty.Content>
+				{#if hasTables}
+					<Button onclick={() => (editing = 'new')}>Add chart</Button>
+				{:else}
+					<Button href={resolve('/import')}>Import CSV</Button>
+				{/if}
+			</Empty.Content>
+		</Empty.Root>
+	{:else}
+		<CardGrid
+			charts={board.charts}
+			{scroller}
+			onarrange={(places) => attempt(board.arrange(places))}
+		>
+			{#snippet card(chart, drag, onmovekey)}
+				<ChartCard
+					{chart}
+					{drag}
+					{onmovekey}
+					onedit={() => (editing = chart)}
+					ondelete={() => attempt(board.delete(chart.id))}
+				/>
+			{/snippet}
+		</CardGrid>
+	{/if}
+</div>
+
+{#if editing}
+	<ChartDialog
+		content={editing === 'new' ? undefined : editing}
+		onsave={save}
+		onclose={() => (editing = null)}
+	/>
+{/if}

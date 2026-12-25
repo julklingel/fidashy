@@ -1,0 +1,59 @@
+import {
+	charts,
+	messageOf,
+	type Chart,
+	type ChartContent,
+	type ChartPlace
+} from '#lib/api/index.ts';
+import { changed, freePlace, remove } from './grid.ts';
+
+/** The charts of the dashboard that is open. */
+export class Board {
+	charts = $state.raw<Chart[]>([]);
+	loaded = $state(false);
+	error = $state<string | null>(null);
+
+	constructor(readonly dashboardId: string) {}
+
+	async load() {
+		try {
+			this.charts = await charts.list(this.dashboardId);
+			this.error = null;
+		} catch (error) {
+			this.error = messageOf(error);
+		} finally {
+			this.loaded = true;
+		}
+	}
+
+	/** Returns the id of the new chart. */
+	async add(content: ChartContent): Promise<string> {
+		const chart = await charts.create(this.dashboardId, content, freePlace(this.charts));
+		this.charts = [...this.charts, chart];
+		return chart.id;
+	}
+
+	async update(id: string, content: ChartContent) {
+		await charts.update(id, content);
+		this.charts = this.charts.map((chart) => (chart.id === id ? { ...chart, ...content } : chart));
+	}
+
+	async delete(id: string) {
+		await charts.delete(id);
+		const places = remove(this.charts, id);
+		this.charts = this.charts.filter((chart) => chart.id !== id);
+		await this.arrange(places);
+	}
+
+	/** Shows the new places right away and saves the ones that changed. */
+	async arrange(places: ChartPlace[]) {
+		const moved = changed(this.charts, places);
+		if (moved.length === 0) return;
+		const byId = new Map(moved.map(({ id, place }) => [id, place]));
+		this.charts = this.charts.map((chart) => ({
+			...chart,
+			place: byId.get(chart.id) ?? chart.place
+		}));
+		await charts.place(moved);
+	}
+}
