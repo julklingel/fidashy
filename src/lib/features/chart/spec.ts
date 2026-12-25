@@ -1,4 +1,12 @@
-import type { Aggregate, ChartKind, ChartSpec, Column, Grain, Table } from '#lib/api/index.ts';
+import type {
+	Aggregate,
+	ChartKind,
+	ChartSpec,
+	Column,
+	Filter,
+	Grain,
+	Table
+} from '#lib/api/index.ts';
 import { columnTypes } from '#lib/features/catalog/column-type.ts';
 
 export const aggregates: Record<Exclude<Aggregate, 'count'>, string> = {
@@ -67,6 +75,10 @@ export function suggestSpec(table: ChartTable, kind: ChartKind): ChartSpec {
 		filters: []
 	};
 }
+
+/** Adds filters from outside the chart, such as those of its dashboard. */
+export const withFilters = (spec: ChartSpec, filters: Filter[]): ChartSpec =>
+	filters.length > 0 ? { ...spec, filters: [...spec.filters, ...filters] } : spec;
 
 /** Removes choices that do not apply to the kind of chart or to its columns. */
 export function normalizeSpec(spec: ChartSpec, table: ChartTable | undefined): ChartSpec {

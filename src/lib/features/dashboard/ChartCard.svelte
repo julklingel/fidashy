@@ -11,11 +11,13 @@
 	import { openRowsWindow } from '#lib/features/browse/rows-window.ts';
 	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
 	import ChartView from '#lib/features/chart/ChartView.svelte';
-	import { describeSpec } from '#lib/features/chart/spec.ts';
+	import { describeSpec, withFilters } from '#lib/features/chart/spec.ts';
 	import { describeFilter } from '#lib/features/filter/operators.ts';
 
 	interface Props {
 		chart: Chart;
+		/** Filters of the dashboard, in addition to those of the chart. */
+		filters: Filter[];
 		/** Makes the header the handle for dragging. */
 		drag: Attachment<HTMLElement>;
 		onmovekey: (event: KeyboardEvent) => void;
@@ -23,11 +25,12 @@
 		ondelete: () => void;
 	}
 
-	let { chart, drag, onmovekey, onedit, ondelete }: Props = $props();
+	let { chart, filters, drag, onmovekey, onedit, ondelete }: Props = $props();
 
 	const id = $props.id();
 	const catalog = useCatalog();
 	const title = $derived(chart.title || describeSpec(chart.spec));
+	const spec = $derived(withFilters(chart.spec, filters));
 	const table = $derived(catalog.get(chart.spec.table));
 	/** Says which rows the chart shows, like “orders, shop is Rome”. */
 	const source = $derived(
@@ -99,6 +102,6 @@
 		</Card.Action>
 	</Card.Header>
 	<Card.Content class="min-h-0 flex-1">
-		<ChartView spec={chart.spec} {visible} ondrill={showRows} />
+		<ChartView {spec} {visible} ondrill={showRows} />
 	</Card.Content>
 </Card.Root>

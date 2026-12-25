@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::core::charts::ChartSpec;
+use crate::core::filters::Filter;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -17,6 +18,14 @@ pub struct Chart {
     #[serde(flatten)]
     pub content: ChartContent,
     pub place: Place,
+}
+
+/// Filters for all charts of a dashboard that show the table. They add to those of the charts.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TableFilters {
+    pub table: String,
+    pub filters: Vec<Filter>,
 }
 
 /// The part of a chart that the user edits in the form.

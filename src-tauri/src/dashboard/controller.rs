@@ -1,7 +1,8 @@
 use tauri::State;
 
-use super::model::{Chart, ChartContent, ChartPlace, Dashboard, Place};
+use super::model::{Chart, ChartContent, ChartPlace, Dashboard, Place, TableFilters};
 use super::service;
+use crate::core::filters::Filter;
 use crate::core::{AppState, error::AppResult, run_blocking};
 
 #[tauri::command]
@@ -31,6 +32,27 @@ pub async fn rename_dashboard(
 pub async fn delete_dashboard(state: State<'_, AppState>, id: String) -> AppResult<()> {
     let state = state.inner().clone();
     run_blocking(move || service::delete(&state, &id)).await
+}
+
+#[tauri::command]
+pub async fn list_dashboard_filters(
+    state: State<'_, AppState>,
+    dashboard_id: String,
+) -> AppResult<Vec<TableFilters>> {
+    let state = state.inner().clone();
+    run_blocking(move || service::list_filters(&state, &dashboard_id)).await
+}
+
+/// Filters all charts of a dashboard that show the table.
+#[tauri::command]
+pub async fn set_dashboard_filters(
+    state: State<'_, AppState>,
+    dashboard_id: String,
+    table: String,
+    filters: Vec<Filter>,
+) -> AppResult<()> {
+    let state = state.inner().clone();
+    run_blocking(move || service::set_filters(&state, &dashboard_id, &table, &filters)).await
 }
 
 #[tauri::command]

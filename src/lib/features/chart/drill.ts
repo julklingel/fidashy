@@ -1,4 +1,5 @@
 import type { ChartData, ChartLabel, ChartSpec, Filter } from '#lib/api/index.ts';
+import { describeFilter } from '#lib/features/filter/operators.ts';
 import { formatLabel } from './labels.ts';
 import type { PlotRow } from './plot.ts';
 
@@ -31,33 +32,31 @@ export function pointFilters(
 	if (category && spec.category !== null && spec.category !== spec.x) {
 		added.push(...matching(spec.category, category, series));
 	}
-	// Several `equals` on a column are alternatives, and the point is one of those in the chart.
-	const isNarrower = ({ column, operator }: Filter) =>
-		operator === 'equals' &&
-		added.some((other) => other.column === column && other.operator === 'equals');
-	return [...spec.filters.filter((filter) => !isNarrower(filter)), ...added];
+	const isKnown = (filter: Filter) =>
+		spec.filters.some((other) => describeFilter(other, []) === describeFilter(filter, []));
+	return [...spec.filters, ...added.filter((filter) => !isKnown(filter))];
 }
 
 function matching(column: string, label: ChartLabel, all: ChartLabel[]): Filter[] {
 	if (label.type === 'value') {
 		return [
 			label.value === null
-				? { column, operator: 'isEmpty', value: '' }
-				: { column, operator: 'equals', value: label.value }
+				? { column, operator: 'isEmpty', values: [] }
+				: { column, operator: 'equals', values: [label.value] }
 		];
 	}
 	// “Other” is everything that has no place of its own.
-	return all.flatMap((shown): Filter[] => {
-		if (shown.type === 'other') return [];
-		return shown.value === null
-			? [{ column, operator: 'isNotEmpty', value: '' }]
-			: [{ column, operator: 'notEquals', value: shown.value }];
-	});
+	const shown = all.flatMap((other) => (other.type === 'value' ? [other.value] : []));
+	const names = shown.filter((name) => name !== null);
+	const filters: Filter[] = [];
+	if (names.length > 0) filters.push({ column, operator: 'notEquals', values: names });
+	if (shown.includes(null)) filters.push({ column, operator: 'isNotEmpty', values: [] });
+	return filters;
 }
 
 const between = (column: string, start: string, end: string): Filter[] => [
-	{ column, operator: 'atLeast', value: readable(start) },
-	{ column, operator: 'lessThan', value: readable(end) }
+	{ column, operator: 'atLeast', values: [readable(start)] },
+	{ column, operator: 'lessThan', values: [readable(end)] }
 ];
 
 /** Times come as `2024-01-31T00:00:00`. Numbers stay as they are. */

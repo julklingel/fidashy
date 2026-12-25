@@ -1,15 +1,23 @@
 import {
 	charts,
+	dashboards,
 	messageOf,
 	type Chart,
 	type ChartContent,
-	type ChartPlace
+	type ChartPlace,
+	type Filter,
+	type TableFilters
 } from '#lib/api/index.ts';
+import { checkNew } from '#lib/features/filter/filters.ts';
 import { changed, freePlace, remove } from './grid.ts';
+
+const NONE: Filter[] = [];
 
 /** The charts of the dashboard that is open. */
 export class Board {
 	charts = $state.raw<Chart[]>([]);
+	/** Filters for all charts that show a table. */
+	filters = $state.raw<TableFilters[]>([]);
 	loaded = $state(false);
 	error = $state<string | null>(null);
 
@@ -17,13 +25,33 @@ export class Board {
 
 	async load() {
 		try {
-			this.charts = await charts.list(this.dashboardId);
+			[this.charts, this.filters] = await Promise.all([
+				charts.list(this.dashboardId),
+				dashboards.filters(this.dashboardId)
+			]);
 			this.error = null;
 		} catch (error) {
 			this.error = messageOf(error);
 		} finally {
 			this.loaded = true;
 		}
+	}
+
+	filtersOf(table: string): Filter[] {
+		return this.filters.find((other) => other.table === table)?.filters ?? NONE;
+	}
+
+	/** Returns an error to show, or null. */
+	async setFilters(table: string, filters: Filter[]): Promise<string | null> {
+		const error = await checkNew(table, this.filtersOf(table), filters);
+		if (error !== null) return error;
+		try {
+			await dashboards.setFilters(this.dashboardId, table, filters);
+		} catch (cause) {
+			return messageOf(cause);
+		}
+		this.filters = [...this.filters.filter((other) => other.table !== table), { table, filters }];
+		return null;
 	}
 
 	/** Returns the id of the new chart. */

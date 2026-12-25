@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { messageOf, type ChartContent, type ChartSpec } from '#lib/api/index.ts';
+	import { messageOf, type ChartContent, type ChartSpec, type Filter } from '#lib/api/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
 	import * as Field from '#lib/components/ui/field/index.ts';
@@ -7,17 +7,19 @@
 	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
 	import ChartForm from '#lib/features/chart/ChartForm.svelte';
 	import ChartView from '#lib/features/chart/ChartView.svelte';
-	import { describeSpec, problems, suggestSpec } from '#lib/features/chart/spec.ts';
+	import { describeSpec, problems, suggestSpec, withFilters } from '#lib/features/chart/spec.ts';
 
 	interface Props {
 		/** The chart to edit. A new one starts without. */
 		content?: ChartContent;
+		/** Filters of the dashboard for a table. */
+		filtersOf: (table: string) => Filter[];
 		onsave: (content: ChartContent) => Promise<unknown>;
 		onclose: () => void;
 	}
 
 	/** Creates or edits a chart, with a preview. Mount it to open it. */
-	let { content, onsave, onclose }: Props = $props();
+	let { content, filtersOf, onsave, onclose }: Props = $props();
 
 	const id = $props.id();
 	const catalog = useCatalog();
@@ -45,6 +47,7 @@
 	let error = $state<string | null>(null);
 	let saving = $state(false);
 
+	const dashboardFilters = $derived(filtersOf(spec.table));
 	const isComplete = $derived(problems(spec, catalog.get(spec.table)).size === 0);
 
 	async function save(event: SubmitEvent) {
@@ -87,7 +90,16 @@
 				</Field.Group>
 				<div class="h-80 min-w-0 rounded-lg bg-card p-3 ring-1 ring-foreground/10 sm:h-full">
 					{#if isComplete}
-						<ChartView {spec} />
+						<div class="flex size-full flex-col gap-2">
+							<div class="min-h-0 flex-1">
+								<ChartView spec={withFilters(spec, dashboardFilters)} />
+							</div>
+							{#if dashboardFilters.length > 0}
+								<p class="text-center text-xs text-muted-foreground">
+									The filters of the dashboard apply as well.
+								</p>
+							{/if}
+						</div>
 					{:else}
 						<p class="grid size-full place-items-center text-center text-muted-foreground">
 							{spec.table ? 'Choose the columns to show.' : 'Choose a table to see a preview.'}

@@ -5,6 +5,7 @@ mod chart;
 mod core;
 mod dashboard;
 mod enrich;
+mod filter;
 mod link;
 mod merge;
 mod structure;
@@ -68,11 +69,14 @@ pub fn run() {
             browse::controller::fetch_rows,
             browse::controller::close_view,
             chart::controller::chart_data,
-            chart::controller::check_filters,
+            filter::controller::check_filters,
+            filter::controller::filter_choices,
             dashboard::controller::list_dashboards,
             dashboard::controller::create_dashboard,
             dashboard::controller::rename_dashboard,
             dashboard::controller::delete_dashboard,
+            dashboard::controller::list_dashboard_filters,
+            dashboard::controller::set_dashboard_filters,
             dashboard::controller::list_charts,
             dashboard::controller::create_chart,
             dashboard::controller::update_chart,

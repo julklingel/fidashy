@@ -14,6 +14,7 @@
 	import CardGrid from './CardGrid.svelte';
 	import ChartCard from './ChartCard.svelte';
 	import ChartDialog from './ChartDialog.svelte';
+	import DashboardFilters from './DashboardFilters.svelte';
 	import DashboardMenu from './DashboardMenu.svelte';
 
 	let { dashboard }: { dashboard: Dashboard } = $props();
@@ -67,6 +68,8 @@
 	{/snippet}
 </PageHeader>
 
+<DashboardFilters {board} />
+
 <div class="min-h-0 flex-1 overflow-y-auto p-4" bind:this={scroller}>
 	{#if board.error}
 		<Alert.Root variant="destructive">
@@ -103,6 +106,7 @@
 			{#snippet card(chart, drag, onmovekey)}
 				<ChartCard
 					{chart}
+					filters={board.filtersOf(chart.spec.table)}
 					{drag}
 					{onmovekey}
 					onedit={() => (editing = chart)}
@@ -116,6 +120,7 @@
 {#if editing}
 	<ChartDialog
 		content={editing === 'new' ? undefined : editing}
+		filtersOf={(table) => board.filtersOf(table)}
 		onsave={save}
 		onclose={() => (editing = null)}
 	/>

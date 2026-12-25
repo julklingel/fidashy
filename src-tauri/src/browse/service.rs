@@ -245,7 +245,7 @@ mod tests {
                 .map(|(column, operator, value)| Filter {
                     column: (*column).into(),
                     operator: *operator,
-                    value: (*value).into(),
+                    values: value.split('|').map(Into::into).collect(),
                 })
                 .collect(),
         }
@@ -310,9 +310,11 @@ mod tests {
         );
         assert_eq!(count(&[("n", Operator::AtLeast, "299990")]).unwrap(), 10);
         assert_eq!(count(&[("label", Operator::Equals, "Item 1 ")]).unwrap(), 0);
-        let either = [("n", Operator::Equals, "7"), ("n", Operator::Equals, "9")];
-        assert_eq!(count(&either).unwrap(), 2);
-        assert_eq!(count(&[either[0], either[1], ("n", Operator::LessThan, "8")]).unwrap(), 1);
+        let either = ("n", Operator::Equals, "7|9");
+        assert_eq!(count(&[either]).unwrap(), 2);
+        assert_eq!(count(&[either, ("n", Operator::LessThan, "8")]).unwrap(), 1);
+        assert_eq!(count(&[either, ("n", Operator::Equals, "8")]).unwrap(), 0);
+        assert_eq!(count(&[("n", Operator::NotEquals, "7|9")]).unwrap(), 299_998);
         assert_eq!(count(&[("label", Operator::Equals, "x' OR 1=1 --")]).unwrap(), 0);
         assert!(matches!(count(&[("n", Operator::Equals, "x' OR 1")]), Err(AppError::Invalid(_))));
         assert!(matches!(count(&[("day", Operator::Equals, "soon")]), Err(AppError::Invalid(_))));

@@ -4,20 +4,13 @@
 	import ChartPieIcon from '@lucide/svelte/icons/chart-pie';
 	import Link2Icon from '@lucide/svelte/icons/link-2';
 	import Table2Icon from '@lucide/svelte/icons/table-2';
-	import {
-		charts,
-		messageOf,
-		type Aggregate,
-		type ChartKind,
-		type ChartSpec,
-		type Filter,
-		type Grain
-	} from '#lib/api/index.ts';
+	import type { Aggregate, ChartKind, ChartSpec, Filter, Grain } from '#lib/api/index.ts';
 	import * as Field from '#lib/components/ui/field/index.ts';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.ts';
 	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
 	import ColumnSelect from '#lib/features/catalog/ColumnSelect.svelte';
 	import FilterBar from '#lib/features/filter/FilterBar.svelte';
+	import { checkNew } from '#lib/features/filter/filters.ts';
 	import ChoiceSelect from './ChoiceSelect.svelte';
 	import {
 		aggregates,
@@ -54,16 +47,10 @@
 	const change = (changes: Partial<ChartSpec>) =>
 		onchange(normalizeSpec({ ...spec, ...changes }, table));
 
-	/** Only new filters are checked, so that broken ones can always be removed. */
 	async function filter(filters: Filter[]): Promise<string | null> {
-		const added = filters.filter((other) => !spec.filters.includes(other));
-		try {
-			if (added.length > 0) await charts.checkFilters(spec.table, added);
-		} catch (error) {
-			return messageOf(error);
-		}
-		change({ filters });
-		return null;
+		const error = await checkNew(spec.table, spec.filters, filters);
+		if (error === null) change({ filters });
+		return error;
 	}
 
 	function connect(name: string) {
@@ -178,13 +165,11 @@
 	{#if table}
 		<Field.Field>
 			<Field.Title>Filters</Field.Title>
-			<FilterBar {columns} filters={spec.filters} onchange={filter} />
+			<FilterBar {table} filters={spec.filters} onchange={filter} />
 			{#if problems(spec, table).has('filters')}
 				<Field.Error>Remove the filters on columns that do not exist any more.</Field.Error>
 			{:else}
-				<Field.Description>
-					The chart only uses rows that fit. Several values for “is” are alternatives.
-				</Field.Description>
+				<Field.Description>The chart only uses rows that fit all filters.</Field.Description>
 			{/if}
 		</Field.Field>
 	{/if}

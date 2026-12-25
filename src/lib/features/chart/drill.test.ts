@@ -5,10 +5,10 @@ import type { PlotRow } from './plot.ts';
 
 const value = (value: string | null): ChartLabel => ({ type: 'value', value });
 const other: ChartLabel = { type: 'other' };
-const filter = (column: string, operator: Filter['operator'], value = ''): Filter => ({
+const filter = (column: string, operator: Filter['operator'], ...values: string[]): Filter => ({
 	column,
 	operator,
-	value
+	values
 });
 
 const spec: ChartSpec = {
@@ -57,14 +57,17 @@ describe('pointFilters', () => {
 		]);
 	});
 
-	it('keeps the filters of the chart, unless the point is one of their alternatives', () => {
-		const price = filter('price', 'greaterThan', '5');
-		const filters = [filter('shop', 'equals', 'Rome'), price, filter('shop', 'equals', 'Oslo')];
+	it('keeps the filters of the chart', () => {
+		const filters = [filter('price', 'greaterThan', '5'), filter('shop', 'equals', 'Rome', 'Oslo')];
 		const shops = data([{ x: value('Rome') }]);
 		expect(pointFilters({ ...spec, filters }, shops, { point: 0, series: null })).toEqual([
-			price,
+			...filters,
 			filter('shop', 'equals', 'Rome')
 		]);
+		const same = [filter('shop', 'equals', 'Rome')];
+		expect(pointFilters({ ...spec, filters: same }, shops, { point: 0, series: null })).toEqual(
+			same
+		);
 	});
 });
 

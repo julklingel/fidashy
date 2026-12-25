@@ -39,7 +39,7 @@
 </script>
 
 <div class="flex shrink-0 items-center border-b px-3 py-2">
-	<FilterBar columns={table.columns} filters={view.filters} onchange={filter} />
+	<FilterBar {table} filters={view.filters} onchange={filter} />
 </div>
 
 {#if view.error}

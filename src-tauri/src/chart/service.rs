@@ -9,7 +9,7 @@ use crate::core::charts::{Aggregate, ChartKind, ChartSpec};
 use crate::core::columns::ColumnType;
 use crate::core::database::{self, TableColumn, find_column, quote};
 use crate::core::error::{AppError, AppResult};
-use crate::core::filters::{self, Filter};
+use crate::core::filters;
 
 pub fn data(state: &AppState, spec: &ChartSpec) -> AppResult<ChartData> {
     let connection = state.db.reader()?;
@@ -26,12 +26,6 @@ pub fn data(state: &AppState, spec: &ChartSpec) -> AppResult<ChartData> {
     };
     let groups = Groups::read(&connection, spec, &rows, &axis, &measure, category)?;
     Ok(arrange(spec, axis, &measure, groups))
-}
-
-/// Checks filters before a chart uses them, so that a mistake shows where it was made.
-pub fn check_filters(state: &AppState, table: &str, filters: &[Filter]) -> AppResult<()> {
-    let columns = database::table_columns(&state.db.reader()?, table)?;
-    filters::condition(&columns, filters).map(drop)
 }
 
 /// SQL for the rows that the chart uses.
@@ -265,7 +259,7 @@ fn sort_key(label: &Label) -> (u8, Option<String>) {
 mod tests {
     use super::*;
     use crate::core::charts::Grain;
-    use crate::core::filters::Operator;
+    use crate::core::filters::{Filter, Operator};
     use crate::core::linked::{self, ColumnLink, LinkedColumn, LinkedTable};
     use crate::core::testing;
 
@@ -456,7 +450,8 @@ mod tests {
     }
 
     fn filter(column: &str, operator: Operator, value: &str) -> Filter {
-        Filter { column: column.into(), operator, value: value.into() }
+        let values = value.split('|').map(Into::into).collect();
+        Filter { column: column.into(), operator, values }
     }
 
     #[test]
@@ -467,8 +462,7 @@ mod tests {
         );
         let mut bars = spec(ChartKind::Bar, "shop", Aggregate::Count, None);
         bars.filters = vec![
-            filter("shop", Operator::Equals, "Shop 0"),
-            filter("shop", Operator::Equals, "Shop 2"),
+            filter("shop", Operator::Equals, "Shop 0|Shop 2"),
             filter("day", Operator::LessThan, "2024-01-06"),
         ];
         assert_eq!(lines(&data(&state, &bars).unwrap()), ["Shop 0: 2", "Shop 2: 1"]);
@@ -490,9 +484,6 @@ mod tests {
         assert!(data(&state, &bars).unwrap().points.is_empty());
         bars.filters = vec![filter("gone", Operator::IsEmpty, "")];
         assert!(matches!(data(&state, &bars), Err(AppError::NotFound(_))));
-        let check = |value| check_filters(&state, "t", &[filter("n", Operator::Equals, value)]);
-        assert!(check("5").is_ok());
-        assert!(matches!(check("five"), Err(AppError::Invalid(_))));
     }
 
     #[test]

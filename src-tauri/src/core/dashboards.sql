@@ -32,5 +32,14 @@ CREATE TABLE IF NOT EXISTS dashboards.charts (
     filters VARCHAR DEFAULT '[]'
 );
 
+-- Filters for all charts of a dashboard that show the table. There is at most one row for each
+-- dashboard and table.
+CREATE TABLE IF NOT EXISTS dashboards.table_filters (
+    dashboard_id VARCHAR NOT NULL,
+    table_name VARCHAR NOT NULL,
+    -- JSON, like the filters of a chart.
+    filters VARCHAR NOT NULL
+);
+
 -- For files from before charts had filters.
 ALTER TABLE dashboards.charts ADD COLUMN IF NOT EXISTS filters VARCHAR DEFAULT '[]';

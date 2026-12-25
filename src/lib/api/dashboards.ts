@@ -1,5 +1,5 @@
 import { call } from './client.ts';
-import type { Filter } from './types.ts';
+import type { Filter } from './filters.ts';
 
 /** Mirrors `core/charts.rs`, and the models of `dashboard` and `chart` in `src-tauri/src`. */
 
@@ -30,6 +30,12 @@ export interface ChartSpec {
 export interface Dashboard {
 	id: string;
 	name: string;
+}
+
+/** Filters for all charts of a dashboard that show the table. They add to those of the charts. */
+export interface TableFilters {
+	table: string;
+	filters: Filter[];
 }
 
 /** Where a card is on the grid of its dashboard, in cells. */
@@ -91,7 +97,10 @@ export const dashboards = {
 	list: () => call<Dashboard[]>('list_dashboards'),
 	create: (name: string) => call<Dashboard>('create_dashboard', { name }),
 	rename: (id: string, name: string) => call<void>('rename_dashboard', { id, name }),
-	delete: (id: string) => call<void>('delete_dashboard', { id })
+	delete: (id: string) => call<void>('delete_dashboard', { id }),
+	filters: (dashboardId: string) => call<TableFilters[]>('list_dashboard_filters', { dashboardId }),
+	setFilters: (dashboardId: string, table: string, filters: Filter[]) =>
+		call<void>('set_dashboard_filters', { dashboardId, table, filters })
 };
 
 export const charts = {
@@ -101,8 +110,5 @@ export const charts = {
 	update: (id: string, content: ChartContent) => call<void>('update_chart', { id, content }),
 	delete: (id: string) => call<void>('delete_chart', { id }),
 	place: (places: ChartPlace[]) => call<void>('place_charts', { places }),
-	data: (spec: ChartSpec) => call<ChartData>('chart_data', { spec }),
-	/** Fails with a message for the user if the table cannot be filtered like this. */
-	checkFilters: (table: string, filters: Filter[]) =>
-		call<void>('check_filters', { table, filters })
+	data: (spec: ChartSpec) => call<ChartData>('chart_data', { spec })
 };

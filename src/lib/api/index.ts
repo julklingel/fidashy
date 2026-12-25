@@ -27,6 +27,7 @@ import type {
 } from './types.ts';
 
 export * from './dashboards.ts';
+export * from './filters.ts';
 export * from './types.ts';
 export { ApiError, messageOf } from './client.ts';
 

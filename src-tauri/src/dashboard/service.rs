@@ -4,10 +4,11 @@ use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::model::{Chart, ChartContent, ChartPlace, Dashboard, Place};
+use super::model::{Chart, ChartContent, ChartPlace, Dashboard, Place, TableFilters};
 use crate::core::AppState;
 use crate::core::charts::ChartSpec;
 use crate::core::error::{AppError, AppResult};
+use crate::core::filters::{self, Filter};
 
 const MAX_NAME_LENGTH: usize = 120;
 
@@ -40,7 +41,46 @@ pub fn delete(state: &AppState, id: &str) -> AppResult<()> {
     let mut connection = state.db.writer();
     let transaction = connection.transaction()?;
     transaction.execute("DELETE FROM dashboards.charts WHERE dashboard_id = ?", [id])?;
+    transaction.execute("DELETE FROM dashboards.table_filters WHERE dashboard_id = ?", [id])?;
     transaction.execute("DELETE FROM dashboards.dashboards WHERE id = ?", [id])?;
+    transaction.commit()?;
+    Ok(())
+}
+
+pub fn list_filters(state: &AppState, dashboard_id: &str) -> AppResult<Vec<TableFilters>> {
+    Ok(state
+        .db
+        .reader()?
+        .prepare(
+            "SELECT table_name, filters FROM dashboards.table_filters
+             WHERE dashboard_id = ? ORDER BY table_name",
+        )?
+        .query_map([dashboard_id], |row| {
+            Ok(TableFilters { table: row.get(0)?, filters: read_filters(row, 1)? })
+        })?
+        .collect::<Result<_, _>>()?)
+}
+
+/// Replaces the filters of a dashboard for one table.
+pub fn set_filters(
+    state: &AppState,
+    dashboard_id: &str,
+    table: &str,
+    filters: &[Filter],
+) -> AppResult<()> {
+    let mut connection = state.db.writer();
+    let transaction = connection.transaction()?;
+    ensure_exists(&transaction, dashboard_id)?;
+    transaction.execute(
+        "DELETE FROM dashboards.table_filters WHERE dashboard_id = ? AND table_name = ?",
+        [dashboard_id, table],
+    )?;
+    if !filters.is_empty() {
+        transaction.execute(
+            "INSERT INTO dashboards.table_filters VALUES (?, ?, ?)",
+            [dashboard_id, table, &to_json(&filters)],
+        )?;
+    }
     transaction.commit()?;
     Ok(())
 }
@@ -142,7 +182,7 @@ fn read_chart(row: &Row<'_>) -> duckdb::Result<Chart> {
         aggregate: from_text(row, 6)?,
         y: row.get(7)?,
         category: row.get(8)?,
-        filters: from_json(row, 9)?,
+        filters: read_filters(row, 9)?,
     };
     Ok(Chart {
         id: row.get(0)?,
@@ -171,9 +211,10 @@ fn to_json(value: &impl Serialize) -> String {
     json!(value).to_string()
 }
 
-fn from_json<T: DeserializeOwned>(row: &Row<'_>, index: usize) -> duckdb::Result<T> {
+fn read_filters(row: &Row<'_>, index: usize) -> duckdb::Result<Vec<Filter>> {
     let text: String = row.get(index)?;
-    serde_json::from_str(&text).map_err(|error| unreadable(index, error))
+    let filters = serde_json::from_str(&text).map_err(|error| unreadable(index, error))?;
+    Ok(filters::join_alternatives(filters))
 }
 
 fn unreadable(index: usize, error: serde_json::Error) -> duckdb::Error {
@@ -222,7 +263,7 @@ fn available_name<'a>(connection: &Connection, id: &str, name: &'a str) -> AppRe
 mod tests {
     use super::*;
     use crate::core::charts::{Aggregate, ChartKind, Grain};
-    use crate::core::filters::{Filter, Operator};
+    use crate::core::filters::Operator;
     use crate::core::testing;
 
     fn content(title: &str, table: &str) -> ChartContent {
@@ -263,6 +304,29 @@ mod tests {
     }
 
     #[test]
+    fn filters_belong_to_a_dashboard_and_a_table() {
+        let (state, _dir) = testing::state();
+        let ids = ["a", "b"].map(|name| create(&state, name).unwrap().id);
+        let filters = |value: &str| {
+            let values = vec![value.into()];
+            vec![Filter { column: "currency".into(), operator: Operator::Equals, values }]
+        };
+        let set = |id: &str, table, filters: &[Filter]| set_filters(&state, id, table, filters);
+        set(&ids[0], "orders", &filters("USD")).unwrap();
+        set(&ids[0], "orders", &filters("EUR")).unwrap();
+        set(&ids[0], "stores", &filters("EUR")).unwrap();
+        set(&ids[1], "orders", &filters("GBP")).unwrap();
+        set(&ids[0], "stores", &[]).unwrap();
+        assert!(set("gone", "orders", &[]).is_err());
+        let expected = [TableFilters { table: "orders".into(), filters: filters("EUR") }];
+        assert_eq!(list_filters(&state, &ids[0]).unwrap(), expected);
+
+        delete(&state, &ids[0]).unwrap();
+        assert!(list_filters(&state, &ids[0]).unwrap().is_empty());
+        assert_eq!(list_filters(&state, &ids[1]).unwrap().len(), 1);
+    }
+
+    #[test]
     fn charts_keep_what_was_saved() {
         let (state, _dir) = testing::state();
         let id = create(&state, "Sales").unwrap().id;
@@ -278,7 +342,7 @@ mod tests {
         changed.spec.filters = vec![Filter {
             column: "it's \"odd\"".into(),
             operator: Operator::NotEquals,
-            value: "ä \\ '".into(),
+            values: vec!["ä \\ '".into(), String::new()],
         }];
         update_chart(&state, &first.id, &changed).unwrap();
         let place = Place { x: 6, y: 9, width: 4, height: 3 };

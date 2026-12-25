@@ -59,7 +59,7 @@ describe('spec', () => {
 		const spec = { ...suggestSpec(orders, 'bar'), category: 'day' };
 		expect(problems(spec, orders).size).toBe(0);
 		expect([...problems(spec, undefined)]).toEqual(['table']);
-		const filters = [{ column: 'gone', operator: 'isEmpty' as const, value: '' }];
+		const filters = [{ column: 'gone', operator: 'isEmpty' as const, values: [] }];
 		expect([...problems({ ...spec, filters }, orders)]).toEqual(['filters']);
 		const less = { ...orders, columns: orders.columns.slice(0, 1) };
 		expect([...problems(spec, less)]).toEqual(['x', 'y', 'category']);

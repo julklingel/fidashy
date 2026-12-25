@@ -62,10 +62,16 @@ pub enum Grain {
     Century,
 }
 
-/// Keeps charts connected to a table that got another name. Call it in the same transaction.
+/// Keeps charts and dashboard filters connected to a table that got another name. Call it in the same transaction.
 pub fn table_renamed(connection: &Connection, from: &str, to: &str) -> AppResult<()> {
     connection
         .execute("UPDATE dashboards.charts SET table_name = ? WHERE table_name = ?", [to, from])?;
+    // A deleted table may have left filters under the new name.
+    connection.execute("DELETE FROM dashboards.table_filters WHERE table_name = ?", [to])?;
+    connection.execute(
+        "UPDATE dashboards.table_filters SET table_name = ? WHERE table_name = ?",
+        [to, from],
+    )?;
     Ok(())
 }
 
@@ -88,7 +94,20 @@ mod tests {
                 )
                 .unwrap();
         }
+        connection
+            .execute_batch(
+                "INSERT INTO dashboards.table_filters
+                 VALUES ('d', 'orders', 'new'), ('d', 'Bestellungen', 'old'), ('d', 'stores', '')",
+            )
+            .unwrap();
         table_renamed(&connection, "orders", "Bestellungen").unwrap();
+        assert_eq!(
+            testing::rows(
+                &state,
+                "SELECT table_name, filters FROM dashboards.table_filters ORDER BY table_name"
+            ),
+            [["Bestellungen", "new"], ["stores", ""]].map(|row| row.map(|v| Some(v.to_string())))
+        );
         assert_eq!(
             testing::rows(&state, "SELECT table_name FROM dashboards.charts ORDER BY id"),
             [[Some("Bestellungen".into())], [Some("stores".into())]]
