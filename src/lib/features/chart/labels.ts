@@ -12,6 +12,12 @@ export const formatValue = (value: number) =>
 export const formatTick = (value: number) =>
 	Math.abs(value) >= 1000 ? formatCompact(value) : formatValue(value);
 
+const percent = new Intl.NumberFormat(undefined, { style: 'percent' });
+
+/** Part of a whole. Small parts do not look like nothing. */
+export const formatShare = (share: number) =>
+	share > 0 && share < 0.01 ? `< ${percent.format(0.01)}` : percent.format(share);
+
 /** The backend sends local times without a zone. Reading them as UTC keeps every hour in place. */
 export const parseTime = (value: string) => new Date(`${value}Z`);
 

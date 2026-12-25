@@ -29,7 +29,8 @@
 		grain: null,
 		aggregate: 'count',
 		y: null,
-		category: null
+		category: null,
+		filters: []
 	};
 	const [first] = catalog.tables;
 

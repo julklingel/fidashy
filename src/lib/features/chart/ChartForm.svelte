@@ -2,11 +2,22 @@
 	import ChartColumnIcon from '@lucide/svelte/icons/chart-column';
 	import ChartLineIcon from '@lucide/svelte/icons/chart-line';
 	import ChartPieIcon from '@lucide/svelte/icons/chart-pie';
-	import type { Aggregate, ChartKind, ChartSpec, Grain } from '#lib/api/index.ts';
+	import Link2Icon from '@lucide/svelte/icons/link-2';
+	import Table2Icon from '@lucide/svelte/icons/table-2';
+	import {
+		charts,
+		messageOf,
+		type Aggregate,
+		type ChartKind,
+		type ChartSpec,
+		type Filter,
+		type Grain
+	} from '#lib/api/index.ts';
 	import * as Field from '#lib/components/ui/field/index.ts';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.ts';
 	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
 	import ColumnSelect from '#lib/features/catalog/ColumnSelect.svelte';
+	import FilterBar from '#lib/features/filter/FilterBar.svelte';
 	import ChoiceSelect from './ChoiceSelect.svelte';
 	import {
 		aggregates,
@@ -15,6 +26,7 @@
 		isAdditive,
 		normalizeSpec,
 		numericColumns,
+		problems,
 		suggestSpec
 	} from './spec.ts';
 
@@ -35,11 +47,24 @@
 	const catalog = useCatalog();
 	const table = $derived(catalog.get(spec.table));
 	const columns = $derived(table?.columns ?? []);
+	const numbers = $derived(table ? numericColumns(table) : []);
 	const isPie = $derived(spec.kind === 'pie');
 	const periods = $derived(grainsOf(columns.find((column) => column.name === spec.x)));
 
 	const change = (changes: Partial<ChartSpec>) =>
 		onchange(normalizeSpec({ ...spec, ...changes }, table));
+
+	/** Only new filters are checked, so that broken ones can always be removed. */
+	async function filter(filters: Filter[]): Promise<string | null> {
+		const added = filters.filter((other) => !spec.filters.includes(other));
+		try {
+			if (added.length > 0) await charts.checkFilters(spec.table, added);
+		} catch (error) {
+			return messageOf(error);
+		}
+		change({ filters });
+		return null;
+	}
 
 	function connect(name: string) {
 		const next = catalog.get(name);
@@ -68,7 +93,11 @@
 		<ChoiceSelect
 			label="Table"
 			placeholder="Choose a table"
-			options={catalog.tables.map(({ name }) => ({ value: name, label: name }))}
+			options={catalog.tables.map(({ name, linked }) => ({
+				value: name,
+				label: name,
+				icon: linked ? Link2Icon : Table2Icon
+			}))}
 			value={spec.table}
 			onchange={connect}
 		/>
@@ -98,7 +127,7 @@
 	<Field.Field>
 		<Field.Title>{isPie ? 'Size' : 'Y axis'}</Field.Title>
 		<ColumnSelect
-			columns={table ? numericColumns(table) : []}
+			columns={numbers}
 			label={isPie ? 'Size' : 'Y axis'}
 			emptyLabel="Number of rows"
 			value={spec.y ?? ''}
@@ -113,7 +142,10 @@
 			/>
 		{/if}
 		<Field.Description>
-			{#if spec.y === null}
+			{#if table && numbers.length === 0}
+				“{table.name}” has no columns with numbers. You can change the type of a column in the
+				table.
+			{:else if spec.y === null}
 				Counts the rows {isPie ? 'of each slice' : 'at each x value'}.
 			{:else}
 				Combines all rows {isPie ? 'of a slice' : 'with the same x value'}.
@@ -140,6 +172,20 @@
 					Puts a bar for each value side by side, because only totals can be stacked.
 				{/if}
 			</Field.Description>
+		</Field.Field>
+	{/if}
+
+	{#if table}
+		<Field.Field>
+			<Field.Title>Filters</Field.Title>
+			<FilterBar {columns} filters={spec.filters} onchange={filter} />
+			{#if problems(spec, table).has('filters')}
+				<Field.Error>Remove the filters on columns that do not exist any more.</Field.Error>
+			{:else}
+				<Field.Description>
+					The chart only uses rows that fit. Several values for “is” are alternatives.
+				</Field.Description>
+			{/if}
 		</Field.Field>
 	{/if}
 </Field.Group>

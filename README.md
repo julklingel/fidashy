@@ -53,18 +53,18 @@ Each feature is a module with the same parts:
 - `service.rs` has the logic and its tests. It knows nothing about Tauri.
 - `model.rs` has the types that cross the boundary to the interface.
 
-| Module      | Job                                                                                       |
-| ----------- | ----------------------------------------------------------------------------------------- |
-| `core`      | Database, staging, column types, key matching, duplicates, linked tables. No feature code |
-| `analysis`  | Reads a CSV file and finds its layout and column types                                    |
-| `merge`     | Suggests and runs a merge of several files                                                |
-| `enrich`    | Appends all or only new rows to a table, or matches rows on a key                         |
-| `catalog`   | Lists, creates, renames, deletes and positions tables                                     |
-| `structure` | Deletes columns and changes their type                                                    |
-| `link`      | Creates linked tables and changes their links                                             |
-| `browse`    | Serves pages of rows, sorted and filtered                                                 |
-| `chart`     | Turns a table into the few points that a chart draws                                      |
-| `dashboard` | Stores dashboards, their charts and where the cards are                                   |
+| Module      | Job                                                                                                |
+| ----------- | -------------------------------------------------------------------------------------------------- |
+| `core`      | Database, staging, column types, key matching, duplicates, filters, linked tables. No feature code |
+| `analysis`  | Reads a CSV file and finds its layout and column types                                             |
+| `merge`     | Suggests and runs a merge of several files                                                         |
+| `enrich`    | Appends all or only new rows to a table, or matches rows on a key                                  |
+| `catalog`   | Lists, creates, renames, deletes and positions tables                                              |
+| `structure` | Deletes columns and changes their type                                                             |
+| `link`      | Creates linked tables and changes their links                                                      |
+| `browse`    | Serves pages of rows, sorted and filtered                                                          |
+| `chart`     | Turns a table into the few points that a chart draws                                               |
+| `dashboard` | Stores dashboards, their charts and where the cards are                                            |
 
 Features may use `core`, but not each other.
 
@@ -91,6 +91,8 @@ source appear at once and nothing has to be copied.
 - `chart` lets DuckDB aggregate the rows. `chart/axis.rs` limits the points: it
   groups dates by day, month or year, puts numbers into ranges, and keeps the largest names. The
   interface gets at most 2,000 points per line, no matter how large the table is.
+- Tables and charts share their filters: `core/filters.rs` turns them into SQL, and `features/filter` has
+  the form.
 - Charts load when they scroll into view. `ChartCache` keeps their data until the catalog is refreshed,
   so every change to the database has to call `catalog.refresh()`. Open charts then update.
 - `features/chart` draws a chart and has its form. `features/dashboard` only arranges cards, and

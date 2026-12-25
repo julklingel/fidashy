@@ -1,8 +1,9 @@
 <script lang="ts">
+	import type { Component } from 'svelte';
 	import * as Select from '#lib/components/ui/select/index.ts';
 
 	interface Props {
-		options: { value: string; label: string }[];
+		options: { value: string; label: string; icon?: Component }[];
 		value: string;
 		label: string;
 		/** Shown while nothing or something unknown is chosen. */
@@ -30,7 +31,10 @@
 	<Select.Content class="max-h-72">
 		<Select.Group>
 			{#each options as option (option.value)}
-				<Select.Item value={option.value} label={option.label}>{option.label}</Select.Item>
+				<Select.Item value={option.value} label={option.label}>
+					{#if option.icon}<option.icon />{/if}
+					{option.label}
+				</Select.Item>
 			{/each}
 		</Select.Group>
 	</Select.Content>

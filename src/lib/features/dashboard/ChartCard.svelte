@@ -10,6 +10,7 @@
 	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
 	import ChartView from '#lib/features/chart/ChartView.svelte';
 	import { describeSpec } from '#lib/features/chart/spec.ts';
+	import { describeFilter } from '#lib/features/filter/operators.ts';
 
 	interface Props {
 		chart: Chart;
@@ -25,7 +26,14 @@
 	const id = $props.id();
 	const catalog = useCatalog();
 	const title = $derived(chart.title || describeSpec(chart.spec));
-	const hasTable = $derived(catalog.get(chart.spec.table) !== undefined);
+	const table = $derived(catalog.get(chart.spec.table));
+	/** Says which rows the chart shows, like “orders, shop is Rome”. */
+	const source = $derived(
+		[
+			chart.spec.table,
+			...chart.spec.filters.map((filter) => describeFilter(filter, table?.columns ?? []))
+		].join(', ')
+	);
 
 	let visible = $state(false);
 
@@ -57,7 +65,7 @@
 				Arrow keys move the chart. With Shift they change its size.
 			</span>
 		</Card.Title>
-		<Card.Description class="truncate">{chart.spec.table}</Card.Description>
+		<Card.Description class="truncate" title={source}>{source}</Card.Description>
 		<Card.Action>
 			<DropdownMenu.Root>
 				<DropdownMenu.Trigger
@@ -70,7 +78,7 @@
 					<DropdownMenu.Group>
 						<DropdownMenu.Item onSelect={onedit}>Edit…</DropdownMenu.Item>
 						<DropdownMenu.Item
-							disabled={!hasTable}
+							disabled={!table}
 							onSelect={() =>
 								goto(`${resolve('/table')}?name=${encodeURIComponent(chart.spec.table)}`)}
 						>

@@ -1,7 +1,7 @@
 use duckdb::types::Type;
 use duckdb::{Connection, Row, params};
 use serde::{Serialize, de::DeserializeOwned};
-use serde_json::Value;
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::model::{Chart, ChartContent, ChartPlace, Dashboard, Place};
@@ -51,7 +51,7 @@ pub fn list_charts(state: &AppState, dashboard_id: &str) -> AppResult<Vec<Chart>
     Ok(connection
         .prepare(
             "SELECT id, title, kind, table_name, x_column, grain, aggregate, y_column,
-                 category_column, x, y, width, height
+                 category_column, filters, x, y, width, height
              FROM dashboards.charts WHERE dashboard_id = ? ORDER BY y, x",
         )?
         .query_map([dashboard_id], read_chart)?
@@ -69,7 +69,7 @@ pub fn create_chart(
     let id = Uuid::new_v4().to_string();
     let ChartContent { title, spec } = &content;
     connection.execute(
-        "INSERT INTO dashboards.charts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO dashboards.charts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         params![
             id,
             dashboard_id,
@@ -85,6 +85,7 @@ pub fn create_chart(
             place.y,
             place.width,
             place.height,
+            to_json(&spec.filters),
         ],
     )?;
     Ok(Chart { id, content, place })
@@ -94,7 +95,7 @@ pub fn update_chart(state: &AppState, id: &str, content: &ChartContent) -> AppRe
     let ChartContent { title, spec } = content;
     let changed = state.db.writer().execute(
         "UPDATE dashboards.charts SET title = ?, kind = ?, table_name = ?, x_column = ?,
-             grain = ?, aggregate = ?, y_column = ?, category_column = ?
+             grain = ?, aggregate = ?, y_column = ?, category_column = ?, filters = ?
          WHERE id = ?",
         params![
             title.trim(),
@@ -105,6 +106,7 @@ pub fn update_chart(state: &AppState, id: &str, content: &ChartContent) -> AppRe
             to_text(&spec.aggregate),
             spec.y,
             spec.category,
+            to_json(&spec.filters),
             id,
         ],
     )?;
@@ -140,11 +142,17 @@ fn read_chart(row: &Row<'_>) -> duckdb::Result<Chart> {
         aggregate: from_text(row, 6)?,
         y: row.get(7)?,
         category: row.get(8)?,
+        filters: from_json(row, 9)?,
     };
     Ok(Chart {
         id: row.get(0)?,
         content: ChartContent { title: row.get(1)?, spec },
-        place: Place { x: row.get(9)?, y: row.get(10)?, width: row.get(11)?, height: row.get(12)? },
+        place: Place {
+            x: row.get(10)?,
+            y: row.get(11)?,
+            width: row.get(12)?,
+            height: row.get(13)?,
+        },
     })
 }
 
@@ -155,9 +163,21 @@ fn to_text(choice: &impl Serialize) -> Option<String> {
 
 fn from_text<T: DeserializeOwned>(row: &Row<'_>, index: usize) -> duckdb::Result<T> {
     let text: Option<String> = row.get(index)?;
-    serde_json::from_value(text.map_or(Value::Null, Value::String)).map_err(|error| {
-        duckdb::Error::FromSqlConversionFailure(index, Type::Text, Box::new(error))
-    })
+    serde_json::from_value(text.map_or(Value::Null, Value::String))
+        .map_err(|e| unreadable(index, e))
+}
+
+fn to_json(value: &impl Serialize) -> String {
+    json!(value).to_string()
+}
+
+fn from_json<T: DeserializeOwned>(row: &Row<'_>, index: usize) -> duckdb::Result<T> {
+    let text: String = row.get(index)?;
+    serde_json::from_str(&text).map_err(|error| unreadable(index, error))
+}
+
+fn unreadable(index: usize, error: serde_json::Error) -> duckdb::Error {
+    duckdb::Error::FromSqlConversionFailure(index, Type::Text, Box::new(error))
 }
 
 fn found(changed: usize, what: &str) -> AppResult<()> {
@@ -202,6 +222,7 @@ fn available_name<'a>(connection: &Connection, id: &str, name: &'a str) -> AppRe
 mod tests {
     use super::*;
     use crate::core::charts::{Aggregate, ChartKind, Grain};
+    use crate::core::filters::{Filter, Operator};
     use crate::core::testing;
 
     fn content(title: &str, table: &str) -> ChartContent {
@@ -213,6 +234,7 @@ mod tests {
             aggregate: Aggregate::Sum,
             y: Some("price".into()),
             category: None,
+            filters: Vec::new(),
         };
         ChartContent { title: title.into(), spec }
     }
@@ -253,6 +275,11 @@ mod tests {
         changed.spec.kind = ChartKind::Line;
         changed.spec.grain = None;
         changed.spec.category = Some("store".into());
+        changed.spec.filters = vec![Filter {
+            column: "it's \"odd\"".into(),
+            operator: Operator::NotEquals,
+            value: "ä \\ '".into(),
+        }];
         update_chart(&state, &first.id, &changed).unwrap();
         let place = Place { x: 6, y: 9, width: 4, height: 3 };
         place_charts(&state, &[ChartPlace { id: first.id.clone(), place }]).unwrap();

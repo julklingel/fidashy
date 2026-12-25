@@ -7,7 +7,7 @@
 	import * as Popover from '#lib/components/ui/popover/index.ts';
 	import * as Select from '#lib/components/ui/select/index.ts';
 	import ColumnSelect from '#lib/features/catalog/ColumnSelect.svelte';
-	import { needsValue, operatorLabel, operatorsFor } from './operators.ts';
+	import { describeFilter, needsValue, operatorLabel, operatorsFor } from './operators.ts';
 
 	interface Props {
 		columns: Column[];
@@ -16,6 +16,7 @@
 		onchange: (filters: Filter[]) => Promise<string | null>;
 	}
 
+	/** The filters of a table or chart, with a form to add more. */
 	let { columns, filters, onchange }: Props = $props();
 
 	let open = $state(false);
@@ -40,19 +41,17 @@
 		value = '';
 	}
 
-	function describe(filter: Filter): string {
-		const type = columns.find((other) => other.name === filter.column)?.type ?? 'text';
-		const label = `${filter.column} ${operatorLabel(filter.operator, type)}`;
-		return needsValue(filter.operator) ? `${label} ${filter.value}` : label;
-	}
+	const describe = (filter: Filter) => describeFilter(filter, columns);
 </script>
 
 <div class="flex min-w-0 flex-wrap items-center gap-1.5">
 	{#each filters as filter (filter)}
-		<span class="flex h-6 items-center rounded-md bg-accent pl-2 text-xs text-accent-foreground">
-			<span class="max-w-64 truncate">{describe(filter)}</span>
+		<span
+			class="flex h-6 max-w-full items-center rounded-md bg-accent pl-2 text-xs text-accent-foreground"
+		>
+			<span class="max-w-64 truncate" title={describe(filter)}>{describe(filter)}</span>
 			<button
-				class="grid h-full w-6 place-items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+				class="grid h-full w-6 shrink-0 place-items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
 				aria-label="Remove filter {describe(filter)}"
 				onclick={() => void onchange(filters.filter((other) => other !== filter))}
 			>

@@ -1,4 +1,4 @@
-import type { ColumnType, FilterOperator } from '#lib/api/index.ts';
+import type { Column, ColumnType, Filter, FilterOperator } from '#lib/api/index.ts';
 
 export const operatorLabels: Record<FilterOperator, string> = {
 	contains: 'contains',
@@ -28,3 +28,10 @@ export function operatorLabel(operator: FilterOperator, type: ColumnType): strin
 
 export const needsValue = (operator: FilterOperator) =>
 	operator !== 'isEmpty' && operator !== 'isNotEmpty';
+
+/** “price is more than 5” */
+export function describeFilter({ column, operator, value }: Filter, columns: Column[]): string {
+	const type = columns.find((other) => other.name === column)?.type ?? 'text';
+	const label = `${column} ${operatorLabel(operator, type)}`;
+	return needsValue(operator) ? `${label} ${value}` : label;
+}

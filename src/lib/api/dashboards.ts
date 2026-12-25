@@ -1,4 +1,5 @@
 import { call } from './client.ts';
+import type { Filter } from './types.ts';
 
 /** Mirrors `core/charts.rs`, and the models of `dashboard` and `chart` in `src-tauri/src`. */
 
@@ -20,6 +21,8 @@ export interface ChartSpec {
 	y: string | null;
 	/** Column that splits each x value, into the parts of a stacked bar or into several lines. */
 	category: string | null;
+	/** The chart only uses rows that fit all of them. */
+	filters: Filter[];
 }
 
 // dashboard
@@ -96,5 +99,8 @@ export const charts = {
 	update: (id: string, content: ChartContent) => call<void>('update_chart', { id, content }),
 	delete: (id: string) => call<void>('delete_chart', { id }),
 	place: (places: ChartPlace[]) => call<void>('place_charts', { places }),
-	data: (spec: ChartSpec) => call<ChartData>('chart_data', { spec })
+	data: (spec: ChartSpec) => call<ChartData>('chart_data', { spec }),
+	/** Fails with a message for the user if the table cannot be filtered like this. */
+	checkFilters: (table: string, filters: Filter[]) =>
+		call<void>('check_filters', { table, filters })
 };

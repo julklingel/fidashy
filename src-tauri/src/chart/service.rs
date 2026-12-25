@@ -9,21 +9,38 @@ use crate::core::charts::{Aggregate, ChartKind, ChartSpec};
 use crate::core::columns::ColumnType;
 use crate::core::database::{self, TableColumn, find_column, quote};
 use crate::core::error::{AppError, AppResult};
+use crate::core::filters::{self, Filter};
 
 pub fn data(state: &AppState, spec: &ChartSpec) -> AppResult<ChartData> {
     let connection = state.db.reader()?;
     // The queries below have to see the same rows, even if an import finishes in between.
     connection.execute_batch("BEGIN TRANSACTION READ ONLY")?;
     let columns = database::table_columns(&connection, &spec.table)?;
+    let rows = filtered_rows(spec, &columns)?;
     let measure = Measure::of(spec, &columns)?;
-    let axis = Axis::of(&connection, spec, find_column(&columns, &spec.x)?)?;
+    let axis = Axis::of(&connection, spec, &rows, find_column(&columns, &spec.x)?)?;
     // The slices of a pie are categories already.
     let category = match &spec.category {
         Some(name) if spec.kind != ChartKind::Pie => Some(find_column(&columns, name)?),
         _ => None,
     };
-    let groups = Groups::read(&connection, spec, &axis, &measure, category)?;
+    let groups = Groups::read(&connection, spec, &rows, &axis, &measure, category)?;
     Ok(arrange(spec, axis, &measure, groups))
+}
+
+/// Checks filters before a chart uses them, so that a mistake shows where it was made.
+pub fn check_filters(state: &AppState, table: &str, filters: &[Filter]) -> AppResult<()> {
+    let columns = database::table_columns(&state.db.reader()?, table)?;
+    filters::condition(&columns, filters).map(drop)
+}
+
+/// SQL for the rows that the chart uses.
+fn filtered_rows(spec: &ChartSpec, columns: &[TableColumn]) -> AppResult<String> {
+    let table = format!("main.{}", quote(&spec.table));
+    Ok(match filters::condition(columns, &spec.filters)? {
+        Some(condition) => format!("(SELECT * FROM {table} WHERE {condition})"),
+        None => table,
+    })
 }
 
 /// How the rows of a group become one number.
@@ -104,6 +121,7 @@ impl Groups {
     fn read(
         connection: &Connection,
         spec: &ChartSpec,
+        rows: &str,
         axis: &Axis,
         measure: &Measure,
         category: Option<&TableColumn>,
@@ -120,7 +138,7 @@ impl Groups {
                      sum(value) AS total, min(value) AS low, max(value) AS high
                  FROM (
                      SELECT {key} AS place, {category} AS series, {value} AS value
-                     FROM main.{table} WHERE {condition}
+                     FROM {rows} WHERE {condition}
                  ) GROUP BY place, series
              ),
              place_values AS (
@@ -150,7 +168,6 @@ impl Groups {
             key = axis.key,
             category = category.map_or("CAST(NULL AS VARCHAR)".into(), name_key),
             value = measure.value,
-            table = quote(&spec.table),
             condition = axis.condition,
             combine = measure.combine(),
             weight = measure.weight(),
@@ -244,6 +261,8 @@ fn sort_key(label: &Label) -> (u8, Option<String>) {
 mod tests {
     use super::*;
     use crate::core::charts::Grain;
+    use crate::core::filters::Operator;
+    use crate::core::linked::{self, ColumnLink, LinkedColumn, LinkedTable};
     use crate::core::testing;
 
     fn spec(kind: ChartKind, x: &str, aggregate: Aggregate, y: Option<&str>) -> ChartSpec {
@@ -255,6 +274,7 @@ mod tests {
             aggregate,
             y: y.map(Into::into),
             category: None,
+            filters: Vec::new(),
         }
     }
 
@@ -431,16 +451,82 @@ mod tests {
         }
     }
 
+    fn filter(column: &str, operator: Operator, value: &str) -> Filter {
+        Filter { column: column.into(), operator, value: value.into() }
+    }
+
     #[test]
-    fn reads_views_and_shows_changes() {
+    fn uses_only_rows_that_fit_the_filters() {
         let (state, _dir) = state(
-            "CREATE TABLE source (a VARCHAR, n INTEGER); INSERT INTO source VALUES ('x', 1);
-             CREATE VIEW t AS SELECT * FROM source",
+            "CREATE TABLE t AS SELECT DATE '2024-01-01' + range::INTEGER AS day, range AS n,
+                 'Shop ' || (range % 3) AS shop FROM range(366)",
         );
-        let bars = spec(ChartKind::Bar, "a", Aggregate::Sum, Some("n"));
-        assert_eq!(lines(&data(&state, &bars).unwrap()), ["x: 1"]);
-        state.db.writer().execute_batch("INSERT INTO source VALUES ('x', 2)").unwrap();
-        assert_eq!(lines(&data(&state, &bars).unwrap()), ["x: 3"]);
+        let mut bars = spec(ChartKind::Bar, "shop", Aggregate::Count, None);
+        bars.filters = vec![
+            filter("shop", Operator::Equals, "Shop 0"),
+            filter("shop", Operator::Equals, "Shop 2"),
+            filter("day", Operator::LessThan, "2024-01-06"),
+        ];
+        assert_eq!(lines(&data(&state, &bars).unwrap()), ["Shop 0: 2", "Shop 2: 1"]);
+
+        // The axis covers only what is left as well.
+        for (x, first, last) in
+            [("day", "2024-03-01T00:00:00: 1", "2024-03-04T00:00:00: 1"), ("n", "60: 1", "63: 1")]
+        {
+            let mut line = spec(ChartKind::Line, x, Aggregate::Count, None);
+            line.filters = vec![
+                filter("n", Operator::GreaterThan, "59"),
+                filter("n", Operator::LessThan, "64"),
+            ];
+            let lines = lines(&data(&state, &line).unwrap());
+            assert_eq!((lines.len(), &*lines[0], &*lines[3]), (4, first, last));
+        }
+
+        bars.filters = vec![filter("n", Operator::GreaterThan, "999")];
+        assert!(data(&state, &bars).unwrap().points.is_empty());
+        bars.filters = vec![filter("gone", Operator::IsEmpty, "")];
+        assert!(matches!(data(&state, &bars), Err(AppError::NotFound(_))));
+        let check = |value| check_filters(&state, "t", &[filter("n", Operator::Equals, value)]);
+        assert!(check("5").is_ok());
+        assert!(matches!(check("five"), Err(AppError::Invalid(_))));
+    }
+
+    #[test]
+    fn reads_linked_tables_and_shows_changes() {
+        let (state, _dir) = state(
+            "CREATE TABLE north (shop VARCHAR, cost INTEGER, day DATE);
+             CREATE TABLE south (store VARCHAR, price DOUBLE, day VARCHAR);
+             INSERT INTO north VALUES ('Oslo', 1, '2024-01-01');
+             INSERT INTO south VALUES ('Rome', 2.5, '2024-02-01'), ('Oslo', 4, 'unknown')",
+        );
+        let column = |name: &str, kind, north: &str, south: &str| LinkedColumn {
+            name: name.into(),
+            kind,
+            links: [("north", north), ("south", south)]
+                .map(|(table, column)| ColumnLink { table: table.into(), column: column.into() })
+                .into(),
+        };
+        let definition = LinkedTable {
+            sources: vec!["north".into(), "south".into()],
+            columns: vec![
+                column("shop", None, "shop", "store"),
+                column("value", None, "cost", "price"),
+                column("day", Some(ColumnType::Date), "day", "day"),
+            ],
+        };
+        linked::save(&state.db.writer(), "t", &definition).unwrap();
+
+        let mut bars = spec(ChartKind::Bar, "shop", Aggregate::Sum, Some("value"));
+        assert_eq!(lines(&data(&state, &bars).unwrap()), ["Oslo: 5", "Rome: 2.5"]);
+        state.db.writer().execute_batch("INSERT INTO south VALUES ('Rome', 9, NULL)").unwrap();
+        assert_eq!(lines(&data(&state, &bars).unwrap()), ["Rome: 11.5", "Oslo: 5"]);
+        bars.filters = vec![filter("day", Operator::GreaterThan, "2024-01-15")];
+        assert_eq!(lines(&data(&state, &bars).unwrap()), ["Rome: 2.5"]);
+
+        let mut line = spec(ChartKind::Line, "day", Aggregate::Sum, Some("value"));
+        line.grain = Some(Grain::Month);
+        let result = data(&state, &line).unwrap();
+        assert_eq!((result.points.len(), result.skipped_rows), (2, 2));
     }
 
     /// `cargo test --release -- --ignored --nocapture large`

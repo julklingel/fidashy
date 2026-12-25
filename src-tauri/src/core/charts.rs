@@ -5,6 +5,7 @@ use duckdb::Connection;
 use serde::{Deserialize, Serialize};
 
 use super::error::AppResult;
+use super::filters::Filter;
 
 /// Connects a chart with the columns of a table. Names are kept as they are in the table, so a
 /// chart finds its table again when it is deleted and imported anew.
@@ -22,6 +23,9 @@ pub struct ChartSpec {
     pub y: Option<String>,
     /// Column that splits each x value, into the parts of a stacked bar or into several lines.
     pub category: Option<String>,
+    /// The chart only uses rows that fit all of them.
+    #[serde(default)]
+    pub filters: Vec<Filter>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,6 +72,7 @@ pub fn table_renamed(connection: &Connection, from: &str, to: &str) -> AppResult
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::database::Database;
     use crate::core::testing;
 
     #[test]
@@ -78,7 +83,7 @@ mod tests {
             connection
                 .execute(
                     "INSERT INTO dashboards.charts
-                     VALUES (?, 'd', '', 'bar', ?, 'x', NULL, 'count', NULL, NULL, 0, 0, 6, 6)",
+                     VALUES (?, 'd', '', 'bar', ?, 'x', NULL, 'count', NULL, NULL, 0, 0, 6, 6, '[]')",
                     [table, table],
                 )
                 .unwrap();
@@ -88,5 +93,27 @@ mod tests {
             testing::rows(&state, "SELECT table_name FROM dashboards.charts ORDER BY id"),
             [[Some("Bestellungen".into())], [Some("stores".into())]]
         );
+    }
+
+    #[test]
+    fn opens_charts_from_before_there_were_filters() {
+        let (state, dir) = testing::state();
+        state
+            .db
+            .writer()
+            .execute_batch(
+                "ALTER TABLE dashboards.charts DROP COLUMN filters;
+                 INSERT INTO dashboards.charts
+                 VALUES ('c', 'd', '', 'bar', 't', 'x', NULL, 'count', NULL, NULL, 0, 0, 6, 6)",
+            )
+            .unwrap();
+        drop(state);
+        let path = dir.path().join(crate::DATABASE_FILE);
+        let filters = |database: &Database| -> String {
+            let sql = "SELECT filters FROM dashboards.charts";
+            database.reader().unwrap().query_row(sql, [], |row| row.get(0)).unwrap()
+        };
+        assert_eq!(filters(&Database::open(&path).unwrap()), "[]");
+        assert_eq!(filters(&Database::open(&path).unwrap()), "[]");
     }
 }

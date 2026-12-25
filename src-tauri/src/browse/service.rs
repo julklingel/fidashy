@@ -1,14 +1,14 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use duckdb::{Connection, params_from_iter};
+use duckdb::Connection;
 use uuid::Uuid;
 
 use super::model::*;
 use crate::core::AppState;
-use crate::core::columns::ColumnType;
 use crate::core::database::{self, SCRATCH, TableColumn, quote};
 use crate::core::error::{AppError, AppResult};
+use crate::core::filters;
 use crate::core::linked::{self, RowSource};
 
 const MAX_PAGE: u64 = 1_000;
@@ -166,19 +166,8 @@ fn materialize(
     order: &str,
 ) -> AppResult<u64> {
     const ID: &str = "__fidashy_id";
-    let mut conditions = Vec::new();
-    let mut values = Vec::new();
-    for filter in &query.filters {
-        let (condition, value) =
-            condition(database::find_column(columns, &filter.column)?, filter)?;
-        conditions.push(condition);
-        values.extend(value);
-    }
-    let filter = if conditions.is_empty() {
-        String::new()
-    } else {
-        format!("WHERE {}", conditions.join(" AND "))
-    };
+    let filter = filters::condition(columns, &query.filters)?
+        .map_or(String::new(), |condition| format!("WHERE {condition}"));
     let sort = match &query.sort {
         None => String::new(),
         Some(sort) => format!(
@@ -210,65 +199,14 @@ fn materialize(
         "CREATE TABLE {order} AS
          SELECT {ID} AS row FROM ({rows}) {filter} ORDER BY {sort} {ID}"
     );
-    connection.execute(&sql, params_from_iter(values))?;
+    connection.execute_batch(&sql)?;
     Ok(connection.query_row(&format!("SELECT count(*) FROM {order}"), [], |row| row.get(0))?)
-}
-
-fn condition(column: &TableColumn, filter: &Filter) -> AppResult<(String, Option<String>)> {
-    let name = quote(&column.name);
-    let value = filter.value.trim().to_string();
-    let comparison = |sign: &str| -> AppResult<(String, Option<String>)> {
-        let value = comparable_value(column, &value)?;
-        // Comparing as the widest matching type lets `> 1.5` work on whole numbers.
-        let sql_type = match column.kind {
-            ColumnType::Integer | ColumnType::Decimal => "DOUBLE",
-            kind => kind.to_sql(),
-        };
-        // Whole numbers are compared exactly, since large ones lose digits as decimals.
-        let sql_type = if column.kind == ColumnType::Integer && value.parse::<i64>().is_ok() {
-            "BIGINT"
-        } else {
-            sql_type
-        };
-        Ok((format!("{name} {sign} CAST(? AS {sql_type})"), Some(value)))
-    };
-    match filter.operator {
-        Operator::Contains => Ok((
-            format!("contains(lower(CAST({name} AS VARCHAR)), lower(?))"),
-            Some(filter.value.clone()),
-        )),
-        Operator::Equals => comparison("="),
-        // Rows without a value are different from any value.
-        Operator::NotEquals => comparison("IS DISTINCT FROM"),
-        Operator::GreaterThan => comparison(">"),
-        Operator::LessThan => comparison("<"),
-        Operator::IsEmpty => Ok((format!("{name} IS NULL"), None)),
-        Operator::IsNotEmpty => Ok((format!("{name} IS NOT NULL"), None)),
-    }
-}
-
-fn comparable_value(column: &TableColumn, value: &str) -> AppResult<String> {
-    let expected = match column.kind {
-        ColumnType::Integer | ColumnType::Decimal if value.parse::<f64>().is_err() => "a number",
-        ColumnType::Boolean if value.parse::<bool>().is_err() => "true or false",
-        ColumnType::Date | ColumnType::Timestamp if !starts_like_a_date(value) => {
-            "a date such as 2024-12-31"
-        }
-        _ => return Ok(value.to_string()),
-    };
-    Err(AppError::invalid(format!("“{}” needs {expected}.", column.name)))
-}
-
-fn starts_like_a_date(value: &str) -> bool {
-    let parts: Vec<_> = value.get(..10).unwrap_or_default().split('-').collect();
-    matches!(parts[..], [y, m, d]
-        if y.len() == 4 && y.parse::<u16>().is_ok()
-            && matches!(m.parse::<u8>(), Ok(1..=12)) && matches!(d.parse::<u8>(), Ok(1..=31)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::filters::{Filter, Operator};
     use crate::core::linked::{ColumnLink, LinkedColumn, LinkedTable};
     use crate::core::testing;
     use tempfile::TempDir;
@@ -349,6 +287,10 @@ mod tests {
             count(&[("n", Operator::GreaterThan, "10"), ("n", Operator::LessThan, "13")]).unwrap(),
             2
         );
+        let either = [("n", Operator::Equals, "7"), ("n", Operator::Equals, "9")];
+        assert_eq!(count(&either).unwrap(), 2);
+        assert_eq!(count(&[either[0], either[1], ("n", Operator::LessThan, "8")]).unwrap(), 1);
+        assert_eq!(count(&[("label", Operator::Equals, "x' OR 1=1 --")]).unwrap(), 0);
         assert!(matches!(count(&[("n", Operator::Equals, "x' OR 1")]), Err(AppError::Invalid(_))));
         assert!(matches!(count(&[("day", Operator::Equals, "soon")]), Err(AppError::Invalid(_))));
     }

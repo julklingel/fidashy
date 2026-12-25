@@ -4,7 +4,7 @@
 	import BarPlot from './BarPlot.svelte';
 	import LinePlot from './LinePlot.svelte';
 	import PiePlot from './PiePlot.svelte';
-	import { toPlot } from './plot.ts';
+	import { pieLegend, toPlot } from './plot.ts';
 	import PlotLegend from './PlotLegend.svelte';
 	import { describeSpec, describeValue, isAdditive } from './spec.ts';
 
@@ -33,7 +33,7 @@
 		{/if}
 	</Chart.Container>
 	{#if isPie}
-		<PlotLegend items={plot.rows} />
+		<PlotLegend items={pieLegend(plot)} />
 	{:else if spec.category !== null}
 		<PlotLegend items={plot.series} />
 	{/if}

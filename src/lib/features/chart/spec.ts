@@ -63,7 +63,8 @@ export function suggestSpec(table: ChartTable, kind: ChartKind): ChartSpec {
 		grain: null,
 		aggregate: y ? 'sum' : 'count',
 		y: y?.name ?? null,
-		category: null
+		category: null,
+		filters: []
 	};
 }
 
@@ -85,6 +86,7 @@ export function problems(spec: ChartSpec, table: ChartTable | undefined): Set<ke
 	if (!column(spec.x)) found.add('x');
 	if (spec.y !== null && !isNumeric(column(spec.y))) found.add('y');
 	if (spec.category !== null && !column(spec.category)) found.add('category');
+	if (spec.filters.some((filter) => !column(filter.column))) found.add('filters');
 	return found;
 }
 

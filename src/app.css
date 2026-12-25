@@ -57,6 +57,12 @@
 	--chart-5: #f2a600;
 	--chart-6: #ee7fac;
 	--chart-7: #6a4ce2;
+	/*
+	 * The slices of a pie go from a dark green to the light one of the logo. Their order carries the
+	 * meaning, so they do not need a hue each.
+	 */
+	--chart-slice-first: oklch(0.38 0.11 135);
+	--chart-slice-last: var(--brand);
 	/* Everything that did not get a color of its own. */
 	--chart-other: #a3a8a0;
 }
@@ -86,6 +92,8 @@
 	--chart-5: #d28e05;
 	--chart-6: #e24d8b;
 	--chart-7: #9887ef;
+	--chart-slice-first: var(--brand);
+	--chart-slice-last: oklch(0.38 0.09 135);
 	--chart-other: #6f756c;
 }
 

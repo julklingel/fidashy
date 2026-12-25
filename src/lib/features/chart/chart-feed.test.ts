@@ -9,7 +9,8 @@ const spec = (table: string): ChartSpec => ({
 	grain: null,
 	aggregate: 'count',
 	y: null,
-	category: null
+	category: null,
+	filters: []
 });
 
 const result = (rows: number): ChartData => ({

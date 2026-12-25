@@ -27,5 +27,10 @@ CREATE TABLE IF NOT EXISTS dashboards.charts (
     x INTEGER NOT NULL,
     y INTEGER NOT NULL,
     width INTEGER NOT NULL,
-    height INTEGER NOT NULL
+    height INTEGER NOT NULL,
+    -- Always read and written as a whole, as JSON.
+    filters VARCHAR DEFAULT '[]'
 );
+
+-- For files from before charts had filters.
+ALTER TABLE dashboards.charts ADD COLUMN IF NOT EXISTS filters VARCHAR DEFAULT '[]';

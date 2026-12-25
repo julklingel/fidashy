@@ -7,7 +7,7 @@
 	import PageHeader from '#lib/features/shell/PageHeader.svelte';
 	import { count, formatNumber, quoted } from '#lib/format.ts';
 	import DataGrid from './DataGrid.svelte';
-	import FilterBar from './FilterBar.svelte';
+	import FilterBar from '#lib/features/filter/FilterBar.svelte';
 	import { TableView } from './table-view.svelte.ts';
 
 	let { table }: { table: Table } = $props();

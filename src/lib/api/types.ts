@@ -234,7 +234,7 @@ export interface EnrichOutcome extends SavedRows {
 	columnsAdded: number;
 }
 
-// browse
+// core/filters.rs
 
 export type FilterOperator =
 	'contains' | 'equals' | 'notEquals' | 'greaterThan' | 'lessThan' | 'isEmpty' | 'isNotEmpty';
@@ -244,6 +244,8 @@ export interface Filter {
 	operator: FilterOperator;
 	value: string;
 }
+
+// browse
 
 export interface Sort {
 	column: string;

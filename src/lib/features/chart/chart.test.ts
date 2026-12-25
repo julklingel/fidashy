@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ChartData, ChartSpec } from '#lib/api/index.ts';
 import { formatLabel, formatValue, omissions } from './labels.ts';
-import { toPlot } from './plot.ts';
+import { pieLegend, toPlot } from './plot.ts';
 import { describeSpec, normalizeSpec, problems, suggestSpec, type ChartTable } from './spec.ts';
 
 const orders: ChartTable = {
@@ -58,6 +58,8 @@ describe('spec', () => {
 		const spec = { ...suggestSpec(orders, 'bar'), category: 'day' };
 		expect(problems(spec, orders).size).toBe(0);
 		expect([...problems(spec, undefined)]).toEqual(['table']);
+		const filters = [{ column: 'gone', operator: 'isEmpty' as const, value: '' }];
+		expect([...problems({ ...spec, filters }, orders)]).toEqual(['filters']);
 		const less = { ...orders, columns: orders.columns.slice(0, 1) };
 		expect([...problems(spec, less)]).toEqual(['x', 'y', 'category']);
 	});
@@ -118,4 +120,21 @@ it('turns data into rows', () => {
 	const single = toPlot(data({ points: [point(null, 1)] }), 'Total price');
 	expect(single.series[0]?.label).toBe('Total price');
 	expect(single.rows[0]?.label).toBe('Empty');
+});
+
+it('shades the slices of a pie and gives their shares', () => {
+	const other = { x: { type: 'other' as const }, values: [1] };
+	const plot = toPlot(
+		data({ points: [point('a', 600), point('b', 300), point('c', 99), other] }),
+		'Total price'
+	);
+	const shade = (share: number) =>
+		`color-mix(in oklch, var(--chart-slice-first), var(--chart-slice-last) ${share}%)`;
+	expect(pieLegend(plot).map(({ color }) => color)).toEqual([
+		shade(0),
+		shade(50),
+		shade(100),
+		'var(--chart-other)'
+	]);
+	expect(pieLegend(plot).map(({ detail }) => detail)).toEqual(['60%', '30%', '10%', '< 1%']);
 });

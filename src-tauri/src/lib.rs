@@ -62,6 +62,7 @@ pub fn run() {
             browse::controller::fetch_rows,
             browse::controller::close_view,
             chart::controller::chart_data,
+            chart::controller::check_filters,
             dashboard::controller::list_dashboards,
             dashboard::controller::create_dashboard,
             dashboard::controller::rename_dashboard,

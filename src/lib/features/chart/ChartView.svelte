@@ -32,7 +32,9 @@
 	{:else if !feed.data || !feed.spec}
 		<Skeleton class="size-full" />
 	{:else if feed.data.points.length === 0}
-		<p class="m-auto text-center text-muted-foreground">There is nothing to show yet.</p>
+		<p class="m-auto text-center text-muted-foreground">
+			{feed.spec.filters.length > 0 ? 'No row fits the filters.' : 'There is nothing to show yet.'}
+		</p>
 	{:else}
 		<ChartPlot spec={feed.spec} data={feed.data} />
 	{/if}

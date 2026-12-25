@@ -108,11 +108,17 @@ pub struct Axis {
 }
 
 impl Axis {
-    pub fn of(connection: &Connection, spec: &ChartSpec, column: &TableColumn) -> AppResult<Self> {
+    /// `rows` is the SQL that the chart reads from.
+    pub fn of(
+        connection: &Connection,
+        spec: &ChartSpec,
+        rows: &str,
+        column: &TableColumn,
+    ) -> AppResult<Self> {
         match column.kind {
-            ColumnType::Date | ColumnType::Timestamp => time(connection, spec, column),
+            ColumnType::Date | ColumnType::Timestamp => time(connection, spec, rows, column),
             ColumnType::Integer | ColumnType::Decimal if spec.kind != ChartKind::Pie => {
-                numbers(connection, spec, column)
+                numbers(connection, spec, rows, column)
             }
             _ => Ok(names(spec, column)),
         }
@@ -150,18 +156,22 @@ pub fn name_key(column: &TableColumn) -> String {
     format!("nullif(CAST({} AS VARCHAR), '')", quote(&column.name))
 }
 
-fn numbers(connection: &Connection, spec: &ChartSpec, column: &TableColumn) -> AppResult<Axis> {
+fn numbers(
+    connection: &Connection,
+    spec: &ChartSpec,
+    rows: &str,
+    column: &TableColumn,
+) -> AppResult<Axis> {
     let limits = Limits::of(spec.kind);
-    let table = quote(&spec.table);
     let name = quote(&column.name);
     let value = format!("CAST({name} AS DOUBLE)");
     let condition = format!("isfinite({value})");
-    let extent = Extent::read(connection, &table, &value, &condition)?;
+    let extent = Extent::read(connection, rows, &value, &condition)?;
 
     let places: usize = connection.query_row(
         &format!(
             "SELECT count(*) FROM
-             (SELECT DISTINCT {name} FROM main.{table} WHERE {condition} LIMIT {})",
+             (SELECT DISTINCT {name} FROM {rows} WHERE {condition} LIMIT {})",
             limits.numbers + 1
         ),
         [],
@@ -195,12 +205,16 @@ fn range_step(raw: f64) -> f64 {
     if magnitude < 0 { digit / 10f64.powi(-magnitude) } else { digit * 10f64.powi(magnitude) }
 }
 
-fn time(connection: &Connection, spec: &ChartSpec, column: &TableColumn) -> AppResult<Axis> {
+fn time(
+    connection: &Connection,
+    spec: &ChartSpec,
+    rows: &str,
+    column: &TableColumn,
+) -> AppResult<Axis> {
     let limits = Limits::of(spec.kind);
-    let table = quote(&spec.table);
     let name = quote(&column.name);
     let condition = format!("isfinite({name})");
-    let extent = Extent::read(connection, &table, &format!("epoch({name})"), &condition)?;
+    let extent = Extent::read(connection, rows, &format!("epoch({name})"), &condition)?;
 
     let finest = if column.kind == ColumnType::Date { Grain::Day } else { Grain::Minute };
     let wanted = spec.grain.unwrap_or(finest).max(finest);
@@ -219,7 +233,7 @@ fn time(connection: &Connection, spec: &ChartSpec, column: &TableColumn) -> AppR
             "SELECT {} FROM (
                  SELECT unnest(generate_series({}, {}, INTERVAL '{}')) AS place
                  FROM (SELECT min({name}) AS first, max({name}) AS last
-                       FROM main.{table} WHERE {condition})
+                       FROM {rows} WHERE {condition})
              ) ORDER BY place",
             text("place"),
             bucket("first"),
@@ -245,13 +259,13 @@ struct Extent {
 }
 
 impl Extent {
-    fn read(connection: &Connection, table: &str, value: &str, usable: &str) -> AppResult<Self> {
+    fn read(connection: &Connection, rows: &str, value: &str, usable: &str) -> AppResult<Self> {
         // `coalesce`, because empty cells are neither usable nor unusable for SQL.
         let sql = format!(
             "SELECT coalesce(min({value}) FILTER ({usable}), 0),
                  coalesce(max({value}) FILTER ({usable}), 0),
                  count(*) FILTER (NOT coalesce({usable}, false))
-             FROM main.{table}"
+             FROM {rows}"
         );
         Ok(connection.query_row(&sql, [], |row| {
             Ok(Self { min: row.get(0)?, max: row.get(1)?, skipped_rows: row.get(2)? })

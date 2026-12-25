@@ -6,6 +6,7 @@ pub mod convert;
 pub mod database;
 pub mod duplicates;
 pub mod error;
+pub mod filters;
 pub mod frame;
 pub mod linked;
 pub mod matching;
