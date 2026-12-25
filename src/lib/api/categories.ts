@@ -8,6 +8,8 @@ export interface Category {
 	/** Chosen here for new ones. */
 	id: string;
 	name: string;
+	/** Says what belongs there. Subcategories have none. */
+	description: string;
 	/** They have no subcategories of their own. */
 	subcategories: Category[];
 }
@@ -37,9 +39,10 @@ export interface Categories {
 	tables: CategorySetup[];
 }
 
+/** Which list a table uses, and which of its columns say what a row is about. */
 export interface Categorization {
 	table: string;
-	list: CategoryList;
+	listId: string;
 	identifying: string[];
 	context: string[];
 }
@@ -95,7 +98,21 @@ export interface SimilarRow {
 
 export const categories = {
 	list: () => call<Categories>('list_categories'),
-	save: (categorization: Categorization) => call<void>('save_categories', { categorization }),
+	/** Creates the list if there is none with its id. */
+	saveList: (list: CategoryList) => call<void>('save_category_list', { list }),
+	/** Rows keep the categories that they have. */
+	deleteList: (id: string) => call<void>('delete_category_list', { id }),
+	useList: (categorization: Categorization) => call<void>('use_category_list', { categorization }),
+	/**
+	 * Lets the AI model come up with categories for a table, in addition to the existing ones.
+	 * Nothing is stored. Returns false if `ai.stop` ended it.
+	 */
+	suggest: (table: string, existing: Category[], onCategory: (category: Category) => void) =>
+		call<boolean>('suggest_categories', {
+			table,
+			existing,
+			onCategory: new Channel(onCategory)
+		}),
 	countOpen: (table: string) => call<number>('count_open_rows', { table }),
 	run: (table: string) => call<RunOutcome>('categorize_rows', { table }),
 	/** Sorts what `run` leaves open. This can take long, and `ai.stop` ends it. */

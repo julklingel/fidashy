@@ -1,5 +1,5 @@
-//! Runs a language model on the user's computer. It only ever picks from a list of options, so it
-//! cannot invent an answer, and nothing that it reads leaves the computer.
+//! Runs a language model on the user's computer. It picks from a list of options, or writes a text
+//! whose form is given. Nothing that it reads leaves the computer.
 //!
 //! The model lives in a process of its own: the app starts itself again as a helper. A crash of the
 //! model cannot take the app down, and its memory is free again as soon as the helper is gone.
@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 pub use client::Helper;
 pub use helper::run_if_requested;
-pub use protocol::{Example, Judge, Question};
+pub use protocol::{Example, Judge, Question, Writer};
 
 use crate::core::error::{AppError, AppResult};
 

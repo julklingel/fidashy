@@ -35,6 +35,7 @@ const bank: Table = {
 const category = (id: string, name: string, subcategories: Category[] = []): Category => ({
 	id,
 	name,
+	description: '',
 	subcategories
 });
 const before = [

@@ -15,8 +15,13 @@ CREATE TABLE IF NOT EXISTS categories.entries (
     -- Only subcategories have one. There are no further levels.
     parent_id VARCHAR,
     position INTEGER NOT NULL,
-    name VARCHAR NOT NULL
+    name VARCHAR NOT NULL,
+    -- Says what belongs into a category, for the user and for the AI model.
+    description VARCHAR DEFAULT ''
 );
+
+-- For files from before categories had a description.
+ALTER TABLE categories.entries ADD COLUMN IF NOT EXISTS description VARCHAR DEFAULT '';
 
 -- The tables whose rows have categories. `core/categories.rs` keeps this in step with the tables.
 CREATE TABLE IF NOT EXISTS categories.tables (

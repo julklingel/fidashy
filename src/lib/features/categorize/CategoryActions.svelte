@@ -2,12 +2,14 @@
 	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
 	import SquareIcon from '@lucide/svelte/icons/square';
 	import TagsIcon from '@lucide/svelte/icons/tags';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import type { Table } from '#lib/api/index.ts';
 	import { Button, buttonVariants } from '#lib/components/ui/button/index.ts';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
 	import { count, formatNumber } from '#lib/format.ts';
 	import { useAi } from '#lib/features/ai/ai.svelte.ts';
-	import CategoriesDialog from './CategoriesDialog.svelte';
+	import SetupDialog from './SetupDialog.svelte';
 	import { useCategories } from './categories.svelte.ts';
 	import type { CategoryEditing } from './editing.svelte.ts';
 
@@ -24,6 +26,7 @@
 	let { table, editing, onshowopen, onshowunsure }: Props = $props();
 
 	const categories = useCategories();
+	const list = $derived(categories.listOf(table.name));
 	const ai = useAi();
 	const run = $derived(ai.run?.table === table.name ? ai.run : null);
 	let configuring = $state(false);
@@ -57,9 +60,12 @@
 		</DropdownMenu.Trigger>
 		<DropdownMenu.Content align="end" class="w-56">
 			<DropdownMenu.Group>
-				{#if !table.linked}
+				{#if list}
+					<DropdownMenu.Item onSelect={() => goto(`${resolve('/categories')}?id=${list.id}`)}>
+						Edit “{list.name}”
+					</DropdownMenu.Item>
 					<DropdownMenu.Item onSelect={() => (configuring = true)}>
-						Edit categories…
+						Change columns…
 					</DropdownMenu.Item>
 				{/if}
 				<DropdownMenu.Item disabled={!editing.open} onSelect={onshowopen}>
@@ -83,5 +89,5 @@
 {/if}
 
 {#if configuring}
-	<CategoriesDialog {table} onclose={() => (configuring = false)} />
+	<SetupDialog {table} onclose={() => (configuring = false)} />
 {/if}

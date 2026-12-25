@@ -454,7 +454,7 @@ mod tests {
     use tempfile::TempDir;
 
     fn category(id: &str, name: &str, subcategories: Vec<Category>) -> Category {
-        Category { id: id.into(), name: name.into(), subcategories }
+        Category { id: id.into(), name: name.into(), description: String::new(), subcategories }
     }
 
     fn list(categories: Vec<Category>) -> CategoryList {
@@ -473,10 +473,10 @@ mod tests {
     fn save(state: &AppState, table: &str, list: CategoryList) -> AppResult<()> {
         // The column has the name of an internal one, which must not matter.
         let identifying = vec!["pattern".into()];
-        lists::save(
-            state,
-            &Categorization { table: table.into(), list, identifying, context: vec![] },
-        )
+        lists::save(state, &list)?;
+        let (table, list_id) = (table.into(), list.id);
+        let context = vec![];
+        lists::assign_to_table(state, &Categorization { table, list_id, identifying, context })
     }
 
     /// Rows are numbered from 0.
@@ -712,11 +712,14 @@ mod tests {
     #[test]
     fn the_setup_follows_the_table() {
         let (state, _dir) = setup(&["a"]);
-        assert!(save(&state, "t", list(vec![])).is_err());
         let twice = vec![category("a", "Rent", vec![]), category("b", "rent ", vec![])];
         assert!(save(&state, "t", list(twice)).is_err());
-        let other = CategoryList { id: "other".into(), ..costs() };
+        // Another list cannot have the same name, and a table keeps its list.
+        let mut other = CategoryList { id: "other".into(), ..costs() };
+        assert!(lists::save(&state, &other).is_err());
+        other.name = "Other".into();
         assert!(save(&state, "t", other).is_err());
+        lists::delete(&state, "other").unwrap();
 
         crate::catalog::rename_table(&state, "t", "u").unwrap();
         let setup = lists::list(&state).unwrap().tables.remove(0);
@@ -738,6 +741,16 @@ mod tests {
         // It keeps the category that it came with.
         assert_eq!(lists::list(&state).unwrap().tables[0].category, "Fidashy category");
         assert_eq!(testing::rows(&state, "SELECT category FROM v"), [[Some("mine".into())]]);
+
+        // Rows keep their category when the list is deleted, but nothing is remembered.
+        assign(&state, &RowPlace { table: "v".into(), row: 0 }, Some("rent")).unwrap();
+        remember(&state, "v", "rent", "x").unwrap();
+        lists::delete(&state, "costs").unwrap();
+        let all = lists::list(&state).unwrap();
+        assert!(all.lists.is_empty() && all.tables.is_empty());
+        let kept = testing::rows(&state, "SELECT \"Fidashy category\" FROM v");
+        assert_eq!(kept, [[Some("Rent".into())]]);
+        assert!(testing::rows(&state, "SELECT pattern FROM categories.memory").is_empty());
     }
 
     #[test]

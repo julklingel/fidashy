@@ -8,6 +8,7 @@ import {
 	type ModelStatus,
 	type Progress
 } from '#lib/api/index.ts';
+import type { CategoryDraft } from '#lib/features/categorize/draft.svelte.ts';
 import { describeRun } from './describe.ts';
 
 /** Charts and rows are read again after this time at the earliest while a run goes on. */
@@ -21,6 +22,8 @@ export class Ai {
 	status = $state.raw<ModelStatus | null>(null);
 	download = $state.raw<Progress | null>(null);
 	run = $state.raw<{ table: string; progress: AiProgress | null } | null>(null);
+	/** The category table that the model suggests categories for. */
+	suggesting = $state.raw<{ list: string; table: string; found: number } | null>(null);
 	/** Grows when a run has saved more categories. */
 	version = $state(0);
 	stopping = $state(false);
@@ -31,7 +34,7 @@ export class Ai {
 	constructor(readonly onfinished: () => void) {}
 
 	get busy(): boolean {
-		return this.download !== null || this.run !== null;
+		return this.download !== null || this.run !== null || this.suggesting !== null;
 	}
 
 	async refresh() {
@@ -86,6 +89,38 @@ export class Ai {
 			this.stopping = false;
 			this.version += 1;
 			this.onfinished();
+		}
+	}
+
+	/** Adds categories that fit the rows of a table to a draft, for the user to refine. */
+	async suggest(list: string, table: string, draft: CategoryDraft) {
+		if (this.busy) {
+			toast.info('The AI model is busy with something else.');
+			return;
+		}
+		if (!this.status?.isInstalled) {
+			this.configuring = true;
+			return;
+		}
+		let found = 0;
+		this.suggesting = { list, table, found };
+		try {
+			const finished = await categories.suggest(
+				table,
+				$state.snapshot(draft.content),
+				(category) => {
+					draft.add(category);
+					found += 1;
+					this.suggesting = { list, table, found };
+				}
+			);
+			if (found > 0) toast.success('Change the suggestions as you like, then save them.');
+			else if (finished) toast.info('The AI has no more categories to suggest.');
+		} catch (error) {
+			toast.error(messageOf(error));
+		} finally {
+			this.suggesting = null;
+			this.stopping = false;
 		}
 	}
 

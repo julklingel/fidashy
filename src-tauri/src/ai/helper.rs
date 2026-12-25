@@ -11,9 +11,10 @@ use llama_cpp_2::llama_backend::LlamaBackend;
 use llama_cpp_2::llama_batch::LlamaBatch;
 use llama_cpp_2::model::LlamaModel;
 use llama_cpp_2::model::params::LlamaModelParams;
+use llama_cpp_2::sampling::LlamaSampler;
 use llama_cpp_2::token::LlamaToken;
 
-use super::protocol::{Judge, Question, Request, Response};
+use super::protocol::{Judge, Question, Request, Response, Writer};
 use crate::core::error::{AppError, AppResult};
 
 /// The app starts itself with this argument and the path of the model.
@@ -25,12 +26,19 @@ const PARALLEL: usize = 8;
 const CONTEXT: usize = 8192;
 /// Tokens that are read in one step.
 const STEP: usize = 2048;
+/// Tokens that are written at most.
+const MAX_TEXT: usize = 1500;
 /// A longer text says nothing more about its category.
 const MAX_QUESTION: usize = 700;
 
 const INTRO: &str = "Sort a row of a table into one category. Most tables list payments, in English \
                      or German. A negative amount is money that was paid, a positive amount is \
                      money that was received.\n\nCategories:\n";
+/// How the model expects a request, and where its answer starts. The empty thought keeps it from
+/// thinking first.
+const START: &str = "<|im_start|>user\n";
+const ANSWER: &str = "\n<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
+
 const NONE: &str = "None of these";
 
 /// Does the work of the helper if this process was started as one.
@@ -67,13 +75,23 @@ fn run(path: &Path) -> std::io::Result<()> {
 fn serve(
     input: impl BufRead,
     mut output: impl Write,
-    mut judge: impl Judge,
+    mut model: impl Judge + Writer,
 ) -> std::io::Result<()> {
     send(&mut output, &Response::Ready)?;
     for line in input.lines() {
         let response = match serde_json::from_str(&line?)? {
-            Request::Options(options) => judge.choose_from(&options).map(|()| Response::Ready),
-            Request::Questions(questions) => judge.ask(&questions).map(Response::Answers),
+            Request::Options(options) => model.choose_from(&options).map(|()| Response::Ready),
+            Request::Questions(questions) => model.ask(&questions).map(Response::Answers),
+            Request::Write { request, grammar } => {
+                let mut sent = Ok(());
+                let result = model.write(&request, &grammar, &mut |text| {
+                    if sent.is_ok() {
+                        sent = send(&mut output, &Response::Text(text.into()));
+                    }
+                });
+                sent?;
+                result.map(|()| Response::Ready)
+            }
         };
         let response = response.unwrap_or_else(|error| Response::Failed(error.to_string()));
         send(&mut output, &response)?;
@@ -107,6 +125,8 @@ impl<'a> ModelJudge<'a> {
             .with_n_ctx(NonZeroU32::new(CONTEXT as u32))
             .with_n_batch(STEP as u32)
             .with_n_seq_max(PARALLEL as u32 + 1)
+            // Each question could only use its share of the context otherwise.
+            .with_kv_unified(true)
             .with_n_threads(threads as i32)
             .with_n_threads_batch(threads as i32);
         let context = model.new_context(backend, parameters).map_err(failure)?;
@@ -151,9 +171,23 @@ impl<'a> ModelJudge<'a> {
         let mut tokens = self.plain(&text);
         // The row itself is at the end.
         tokens.drain(..tokens.len().saturating_sub(MAX_QUESTION));
+        tokens.extend(self.template(ANSWER));
         tokens
-            .extend(self.template("\n<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"));
-        tokens
+    }
+
+    /// Starts over with a text in the first sequence of the context.
+    fn read(&mut self, tokens: &[LlamaToken]) -> AppResult<()> {
+        self.context.clear_kv_cache();
+        for (step, part) in tokens.chunks(STEP).enumerate() {
+            let mut batch = LlamaBatch::new(STEP, 1);
+            for (index, token) in part.iter().enumerate() {
+                let position = step * STEP + index;
+                let is_last = position + 1 == tokens.len();
+                batch.add(*token, position as i32, &[0], is_last).map_err(failure)?;
+            }
+            self.context.decode(&mut batch).map_err(failure)?;
+        }
+        Ok(())
     }
 
     /// Reads questions that fit into the context together.
@@ -209,21 +243,13 @@ impl Judge for ModelJudge<'_> {
             .zip(&self.labels)
             .map(|(option, (label, _))| format!("{label}. {option}\n"))
             .collect();
-        let mut tokens = self.template("<|im_start|>user\n");
+        let mut tokens = self.template(START);
         tokens.extend(self.plain(&format!("{INTRO}{list}\nAnswer with the letters only.\n\n")));
         // Every question still has to fit.
         if tokens.len() + 2 * MAX_QUESTION > CONTEXT {
             return Err(AppError::invalid("The categories are too long for the AI."));
         }
-        self.context.clear_kv_cache();
-        for (step, tokens) in tokens.chunks(STEP).enumerate() {
-            let mut batch = LlamaBatch::new(STEP, 1);
-            for (index, token) in tokens.iter().enumerate() {
-                let position = (step * STEP + index) as i32;
-                batch.add(*token, position, &[0], false).map_err(failure)?;
-            }
-            self.context.decode(&mut batch).map_err(failure)?;
-        }
+        self.read(&tokens)?;
         self.shared = tokens.len();
         self.options = options.len() + 1;
         Ok(())
@@ -252,6 +278,48 @@ impl Judge for ModelJudge<'_> {
             rest = &rest[fitting..];
         }
         Ok(answers)
+    }
+}
+
+impl Writer for ModelJudge<'_> {
+    fn write(
+        &mut self,
+        request: &str,
+        grammar: &str,
+        on_text: &mut dyn FnMut(&str),
+    ) -> AppResult<()> {
+        // The options are gone from the context afterwards.
+        self.options = 0;
+        let mut tokens = self.template(START);
+        tokens.extend(self.plain(request));
+        tokens.extend(self.template(ANSWER));
+        if tokens.len() + MAX_TEXT > CONTEXT {
+            return Err(AppError::invalid("The table has too much text for the AI."));
+        }
+        self.read(&tokens)?;
+        let mut sampler = LlamaSampler::chain_simple([
+            LlamaSampler::grammar(self.model, grammar, "root").map_err(failure)?,
+            // The most likely word each time. The same table then gets the same text.
+            LlamaSampler::greedy(),
+        ]);
+        let vocabulary = self.model.vocab();
+        // A letter such as “ü” can be spread over two tokens.
+        let mut bytes = Vec::new();
+        for position in tokens.len()..tokens.len() + MAX_TEXT {
+            let token = sampler.sample(&self.context, -1);
+            if vocabulary.is_eog(token) {
+                break;
+            }
+            vocabulary.token_to_piece_into(token, &mut bytes, false, None);
+            if let Ok(text) = std::str::from_utf8(&bytes) {
+                on_text(text);
+                bytes.clear();
+            }
+            let mut batch = LlamaBatch::new(1, 1);
+            batch.add(token, position as i32, &[0], true).map_err(failure)?;
+            self.context.decode(&mut batch).map_err(failure)?;
+        }
+        Ok(())
     }
 }
 
@@ -291,6 +359,19 @@ mod tests {
         }
     }
 
+    impl Writer for Echo {
+        fn write(
+            &mut self,
+            request: &str,
+            grammar: &str,
+            on_text: &mut dyn FnMut(&str),
+        ) -> AppResult<()> {
+            on_text(request);
+            on_text(grammar);
+            Ok(())
+        }
+    }
+
     #[test]
     fn answers_line_by_line_until_the_input_ends() {
         let question = |text: &str| Question {
@@ -301,6 +382,7 @@ mod tests {
             Request::Options(vec![]),
             Request::Options(vec!["a".into(), "b".into()]),
             Request::Questions(vec![question("b"), question("a")]),
+            Request::Write { request: "x".into(), grammar: "y\n".into() },
         ]
         .iter()
         .map(|request| serde_json::to_string(request).unwrap() + "\n")
@@ -313,7 +395,10 @@ mod tests {
                 r#""Ready""#,
                 r#"{"Failed":"empty"}"#,
                 r#""Ready""#,
-                r#"{"Answers":[[0.0,1.0],[1.0,0.0]]}"#
+                r#"{"Answers":[[0.0,1.0],[1.0,0.0]]}"#,
+                r#"{"Text":"x"}"#,
+                r#"{"Text":"y\n"}"#,
+                r#""Ready""#
             ]
         );
     }
@@ -354,9 +439,20 @@ mod tests {
         let answers = judge.ask(&questions).unwrap();
         let expected = [vec![0, 2, 3], vec![0; 9]].concat();
         assert_eq!(answers.iter().map(best).collect::<Vec<_>>(), expected);
-        // Other options do not see the ones from before.
-        judge.choose_from(&["Energy".into(), "Rent".into()]).unwrap();
+        let mut text = String::new();
+        let grammar = r#"root ::= "Name: " [a-z]{2,20} "\n""#;
+        let request = "Translate the German word “Miete” into one English word.";
+        judge.write(request, grammar, &mut |piece| text += piece).unwrap();
+        assert!(text.starts_with("Name: ") && text.contains("rent"), "{text}");
+        assert!(judge.ask(&questions).is_err());
+        // Other options do not see the ones from before. These fill much of the context.
+        let mut options = vec!["Energy".to_string(), "Rent".to_string()];
+        options.extend((0..40).map(|number| {
+            format!("Project {number} ({})", "Tools and paint for this project ".repeat(5))
+        }));
+        judge.choose_from(&options).unwrap();
+        assert!(judge.shared > CONTEXT / PARALLEL, "{}", judge.shared);
         let answers = judge.ask(&questions[..1]).unwrap();
-        assert!(answers[0].len() == 3 && answers[0][1] > 0.5, "{answers:?}");
+        assert!(answers[0].len() == 43 && answers[0][1] > 0.5, "{answers:?}");
     }
 }

@@ -13,6 +13,17 @@ pub trait Judge {
     fn ask(&mut self, questions: &[Question]) -> AppResult<Vec<Vec<f32>>>;
 }
 
+/// Writes a text in a given form.
+pub trait Writer {
+    /// `grammar` is in the GBNF format of llama.cpp. Hands over the text while it is being written.
+    fn write(
+        &mut self,
+        request: &str,
+        grammar: &str,
+        on_text: &mut dyn FnMut(&str),
+    ) -> AppResult<()>;
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Question {
     pub text: String,
@@ -31,12 +42,15 @@ pub struct Example {
 pub enum Request {
     Options(Vec<String>),
     Questions(Vec<Question>),
+    Write { request: String, grammar: String },
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Response {
-    /// The model is loaded, or the options are set.
+    /// The model is loaded, the options are set, or a text is finished.
     Ready,
+    /// The next part of a text.
+    Text(String),
     Answers(Vec<Vec<f32>>),
     /// Written for the user.
     Failed(String),

@@ -11,11 +11,14 @@ pub struct CategoryList {
     pub categories: Vec<Category>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Category {
     pub id: String,
     pub name: String,
+    /// Says what belongs there. Subcategories have none.
+    #[serde(default)]
+    pub description: String,
     /// They have no subcategories of their own.
     #[serde(default)]
     pub subcategories: Vec<Category>,
@@ -29,12 +32,12 @@ pub struct Categories {
     pub tables: Vec<Setup>,
 }
 
-/// Categories for a table, which may already have some.
+/// Which list a table uses, and which of its columns say what a row is about.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Categorization {
     pub table: String,
-    pub list: CategoryList,
+    pub list_id: String,
     pub identifying: Vec<String>,
     pub context: Vec<String>,
 }

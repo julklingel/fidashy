@@ -70,7 +70,10 @@ export const suggestContext = (columns: Column[]) =>
 export function withoutBlanks(categories: Category[]): Category[] {
 	return categories
 		.map((category) => ({ ...category, subcategories: withoutBlanks(category.subcategories) }))
-		.filter(({ name, subcategories }) => name.trim() !== '' || subcategories.length > 0);
+		.filter(
+			({ name, description, subcategories }) =>
+				name.trim() !== '' || description.trim() !== '' || subcategories.length > 0
+		);
 }
 
 /** The categories and subcategories of `before` that are no longer in `after`. */

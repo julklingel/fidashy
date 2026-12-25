@@ -13,6 +13,7 @@ use crate::core::error::{AppError, AppResult};
 use crate::core::{charts, linked};
 
 const MAX_NAME_LENGTH: usize = 80;
+const MAX_DESCRIPTION_LENGTH: usize = 300;
 
 /// The names of a category, or of a subcategory together with its category.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -34,21 +35,60 @@ pub fn list(state: &AppState) -> AppResult<Categories> {
     })
 }
 
-/// Stores a list and uses it for a table, which gets columns for the result the first time. Rows
-/// follow renamed categories, and rows of deleted ones have no category any more.
-pub fn save(state: &AppState, categorization: &Categorization) -> AppResult<()> {
-    let list = tidy(&categorization.list)?;
+/// Stores a list. Rows follow renamed categories, and rows of deleted ones have no category any
+/// more.
+pub fn save(state: &AppState, list: &CategoryList) -> AppResult<()> {
+    let list = tidy(list)?;
     let mut connection = state.db.writer();
     let transaction = connection.transaction()?;
-    let setup = prepare_table(&transaction, categorization)?;
-    if setup.list_id != list.id {
-        return Err(AppError::invalid("This table already has another list of categories."));
+    let same_name = transaction
+        .query_row(
+            "SELECT count(*) FROM categories.lists WHERE lower(name) = lower(?) AND id <> ?",
+            [&list.name, &list.id],
+            |row| row.get::<_, u64>(0),
+        )
+        .map(|count| count > 0)?;
+    if same_name {
+        return Err(AppError::Invalid(format!(
+            "There is already a category table named “{}”.",
+            list.name
+        )));
     }
     let before = load(&transaction, &list.id)?;
     store(&transaction, &list)?;
-    categories::save(&transaction, &setup)?;
     if let Some(before) = before {
         rename(&transaction, &before, &list)?;
+    }
+    transaction.commit()?;
+    Ok(())
+}
+
+/// Uses a list for a table, which gets columns for the result the first time.
+pub fn assign_to_table(state: &AppState, categorization: &Categorization) -> AppResult<()> {
+    let mut connection = state.db.writer();
+    let transaction = connection.transaction()?;
+    if load(&transaction, &categorization.list_id)?.is_none() {
+        return Err(AppError::NotFound("This category table does not exist any more.".into()));
+    }
+    let setup = prepare_table(&transaction, categorization)?;
+    if setup.list_id != categorization.list_id {
+        return Err(AppError::invalid("This table already uses another category table."));
+    }
+    categories::save(&transaction, &setup)?;
+    transaction.commit()?;
+    Ok(())
+}
+
+/// Deletes a list and what was learned with it. Rows keep the categories they have, in columns that
+/// are ordinary ones from now on.
+pub fn delete(state: &AppState, id: &str) -> AppResult<()> {
+    let mut connection = state.db.writer();
+    let transaction = connection.transaction()?;
+    for setup in categories::all(&transaction)?.iter().filter(|setup| setup.list_id == id) {
+        categories::delete(&transaction, &setup.table)?;
+    }
+    for (name, column) in [("lists", "id"), ("entries", "list_id"), ("memory", "list_id")] {
+        transaction.execute(&format!("DELETE FROM categories.{name} WHERE {column} = ?"), [id])?;
     }
     transaction.commit()?;
     Ok(())
@@ -83,11 +123,16 @@ pub fn load(connection: &Connection, id: &str) -> AppResult<Option<CategoryList>
     let Some(name) = names.into_iter().next() else { return Ok(None) };
     let entries = connection
         .prepare(
-            "SELECT parent_id, id, name FROM categories.entries WHERE list_id = ? ORDER BY position",
+            "SELECT parent_id, id, name, coalesce(description, '') FROM categories.entries
+             WHERE list_id = ? ORDER BY position",
         )?
         .query_map([id], |row| {
-            let category =
-                Category { id: row.get(1)?, name: row.get(2)?, subcategories: Vec::new() };
+            let category = Category {
+                id: row.get(1)?,
+                name: row.get(2)?,
+                description: row.get(3)?,
+                subcategories: Vec::new(),
+            };
             Ok((row.get(0)?, category))
         })?
         .collect::<Result<Vec<(Option<String>, Category)>, _>>()?;
@@ -111,14 +156,28 @@ fn store(connection: &Connection, list: &CategoryList) -> AppResult<()> {
     connection.execute("DELETE FROM categories.entries WHERE list_id = ?", [&list.id])?;
     connection.execute("INSERT INTO categories.lists VALUES (?, ?)", [&list.id, &list.name])?;
     let mut statement =
-        connection.prepare("INSERT INTO categories.entries VALUES (?, ?, ?, ?, ?)")?;
+        connection.prepare("INSERT INTO categories.entries VALUES (?, ?, ?, ?, ?, ?)")?;
     let mut position = 0;
     for category in &list.categories {
         let none: Option<&str> = None;
-        statement.execute(params![category.id, list.id, none, position, category.name])?;
+        statement.execute(params![
+            category.id,
+            list.id,
+            none,
+            position,
+            category.name,
+            category.description
+        ])?;
         position += 1;
         for sub in &category.subcategories {
-            statement.execute(params![sub.id, list.id, category.id, position, sub.name])?;
+            statement.execute(params![
+                sub.id,
+                list.id,
+                category.id,
+                position,
+                sub.name,
+                sub.description
+            ])?;
             position += 1;
         }
     }
@@ -128,9 +187,6 @@ fn store(connection: &Connection, list: &CategoryList) -> AppResult<()> {
 /// Removes spaces around names and checks them.
 fn tidy(list: &CategoryList) -> AppResult<CategoryList> {
     let categories = tidy_names(&list.categories)?;
-    if categories.is_empty() {
-        return Err(AppError::invalid("Add at least one category."));
-    }
     Ok(CategoryList {
         id: list.id.clone(),
         name: database::valid_name(&list.name)?.to_string(),
@@ -152,12 +208,20 @@ fn tidy_names(categories: &[Category]) -> AppResult<Vec<Category>> {
                     "The name of a category can have at most {MAX_NAME_LENGTH} characters."
                 )));
             }
+            // It is part of every question to the AI model.
+            let description = category.description.trim();
+            if description.chars().count() > MAX_DESCRIPTION_LENGTH {
+                return Err(AppError::Invalid(format!(
+                    "The description of “{name}” can have at most {MAX_DESCRIPTION_LENGTH} characters."
+                )));
+            }
             if !names.insert(name.to_lowercase()) {
                 return Err(AppError::Invalid(format!("There are two categories named “{name}”.")));
             }
             Ok(Category {
                 id: category.id.clone(),
                 name: name.to_string(),
+                description: description.to_string(),
                 subcategories: tidy_names(&category.subcategories)?,
             })
         })
@@ -204,7 +268,7 @@ fn prepare_table(connection: &Connection, wanted: &Categorization) -> AppResult<
     }
     let setup = Setup {
         table: table.clone(),
-        list_id: wanted.list.id.clone(),
+        list_id: wanted.list_id.clone(),
         identifying: wanted.identifying.clone(),
         context: wanted.context.clone(),
         category: names.claim(categories::CATEGORY),

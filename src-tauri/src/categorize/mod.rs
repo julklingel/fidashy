@@ -7,3 +7,4 @@ mod model;
 mod pattern;
 mod rows;
 mod run;
+mod suggest;

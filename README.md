@@ -121,7 +121,10 @@ source appear at once and nothing has to be copied.
   `Category`, which stays as it is. Filters, charts and linked tables need no code for the results.
   `core/categories.rs` knows which columns these are, and follows renamed and deleted tables and
   columns.
-- They are text and not lists, because DuckDB moves a row to the end of the table when it changes a
+- A category table (`/categories`) has one row per category, with a description and columns for its
+  subcategories. It is not a DuckDB table of its own: the entries in `core/categories.sql` have ids, so
+  that rows and memory follow a renamed category. Several tables can use the same one.
+- The result columns are text and not lists, because DuckDB moves a row to the end of the table when it changes a
   list. Row ids stay the same when text changes, so open views stay valid.
 - `categorize/pattern.rs` turns the columns that describe a row into a pattern without dates, months and
   long numbers. Rows with the same pattern are of the same kind.
@@ -140,9 +143,12 @@ source appear at once and nothing has to be copied.
 - `categorize/run.rs` asks the model about kinds of rows that nothing is known about, once per kind and
   the largest first. A question has the row, the range of the context columns, and similar kinds from
   the memory as examples. Answers with a chance below 90% are marked `Check`.
-- The model never writes text. `ai/helper.rs` compares how likely the label of each category is as the
-  next word, so it can only pick a category from the list or none. Text from the table is read without
-  control tokens and cannot give instructions.
+- To sort rows, the model never writes text. `ai/helper.rs` compares how likely the label of each
+  category is as the next word, so it can only pick a category from the list or none. The labels come
+  with the descriptions. Text from the table is read without control tokens.
+- `categorize/suggest.rs` lets the model write new categories for the 60 most telling kinds of rows. A
+  grammar fixes the form of the text. The suggestions are a draft in the interface until the user saves
+  them.
 - The model runs in a helper process: the app starts itself with a special argument and talks to it
   over standard input and output. A crash cannot take the app down, and the memory is free after a run.
 - Tests use a fake `Judge`. To test the real model, download it in the app and run

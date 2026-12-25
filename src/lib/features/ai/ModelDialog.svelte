@@ -19,8 +19,8 @@
 		<Dialog.Header>
 			<Dialog.Title>AI for categories</Dialog.Title>
 			<Dialog.Description>
-				An AI model sorts rows that Fidashy does not know yet. It runs on this computer, and your
-				data never leaves it.
+				An AI model suggests categories and sorts rows that Fidashy does not know yet. It runs on
+				this computer, and your data never leaves it.
 			</Dialog.Description>
 		</Dialog.Header>
 		{#if status}

@@ -12,7 +12,7 @@ use crate::ai::{Example, Judge, Question, Task};
 use crate::core::AppState;
 use crate::core::columns::ColumnType;
 use crate::core::database::{TableColumn, literal, quote};
-use crate::core::error::AppResult;
+use crate::core::error::{AppError, AppResult};
 
 /// Kinds of rows that are asked about together.
 const BATCH: usize = 8;
@@ -32,14 +32,14 @@ const MAX_KINDS_OF_WORD: usize = 2000;
 /// Longer values are cut.
 const MAX_LENGTH: usize = 300;
 
-/// A kind of row without a category.
-struct Kind {
-    pattern: String,
+/// A kind of row, with what the model gets to know about it.
+pub struct Kind {
+    pub pattern: String,
     /// One of the rows.
-    example: u64,
-    rows: u64,
+    pub example: u64,
+    pub rows: u64,
     /// What the context columns say, one line for each.
-    context: String,
+    pub context: String,
 }
 
 /// What the model said about a kind of row.
@@ -62,7 +62,10 @@ pub fn run<J: Judge>(
         let connection = state.db.reader()?;
         targets(&connection, table)?
             .into_iter()
-            .map(|target| Ok((target.setup.table.clone(), open_kinds(&connection, &target)?)))
+            .map(|target| {
+                let kinds = kinds(&connection, &target, &target.is_unasked())?;
+                Ok((target.setup.table.clone(), kinds))
+            })
             .collect::<AppResult<Vec<_>>>()?
     };
     let total = work.iter().flat_map(|(_, kinds)| kinds).map(|kind| kind.rows).sum();
@@ -143,6 +146,9 @@ fn ask<'a>(
         let connection = state.db.reader()?;
         let target = Target::find(&connection, table)?;
         let current = Options::load(&connection, &target.setup.list_id)?;
+        if current.ids.is_empty() {
+            return Err(AppError::invalid("Add some categories first."));
+        }
         if current != *options {
             judge.choose_from(&current.texts)?;
             *options = current;
@@ -162,8 +168,9 @@ fn ask<'a>(
         .collect())
 }
 
-/// The kinds with the most rows come first, so most of the table is done early.
-fn open_kinds(connection: &Connection, target: &Target) -> AppResult<Vec<Kind>> {
+/// The kinds of rows that fit a condition. The ones with the most rows come first, so most of the
+/// table is done early.
+pub fn kinds(connection: &Connection, target: &Target, condition: &str) -> AppResult<Vec<Kind>> {
     let pattern = target.pattern()?;
     let context: String =
         target.context.iter().map(|column| format!(", {}", summary(column))).collect();
@@ -171,10 +178,9 @@ fn open_kinds(connection: &Connection, target: &Target) -> AppResult<Vec<Kind>> 
         "FROM (
              SELECT {pattern} AS __fidashy_pattern, count(*) AS __fidashy_rows,
                  any_value(rowid) {context}
-             FROM {} WHERE {} GROUP BY 1
+             FROM {} WHERE {condition} GROUP BY 1
          ) WHERE __fidashy_pattern IS NOT NULL ORDER BY __fidashy_rows DESC, __fidashy_pattern",
         target.table,
-        target.is_unasked(),
     );
     let kinds = connection
         .prepare(&sql)?
@@ -203,19 +209,15 @@ fn summary(column: &TableColumn) -> String {
     }
 }
 
-fn questions(
-    connection: &Connection,
-    target: &Target,
-    batch: &[Kind],
-    options: &Options,
-) -> AppResult<Vec<Question>> {
+/// What the model reads about each kind: the text of one of its rows, and the context.
+pub fn texts(connection: &Connection, target: &Target, kinds: &[Kind]) -> AppResult<Vec<String>> {
     let values = target
         .identifying
         .iter()
         .map(|column| format!("CAST({} AS VARCHAR)", quote(&column.name)))
         .collect::<Vec<_>>()
         .join(", ");
-    let rows = batch.iter().map(|kind| kind.example.to_string()).collect::<Vec<_>>().join(", ");
+    let rows = kinds.iter().map(|kind| kind.example.to_string()).collect::<Vec<_>>().join(", ");
     let texts: HashMap<u64, String> = connection
         .prepare(&format!(
             "SELECT rowid, concat_ws(', ', {values}) FROM {} WHERE rowid IN ({rows})",
@@ -223,21 +225,35 @@ fn questions(
         ))?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<Result<_, _>>()?;
-    let known = Known::load(connection, &target.setup.list_id, options)?;
-    Ok(batch
+    Ok(kinds
         .iter()
         .map(|kind| {
             // The row may have been deleted in the meantime. The words are still right.
             let text = texts.get(&kind.example).unwrap_or(&kind.pattern);
-            Question {
-                text: format!("Row: {}{}", cut(text), kind.context),
-                examples: known.like(&kind.pattern),
-            }
+            // A line break would look like the start of the context.
+            format!("{}{}", cut(&text.replace(['\n', '\r'], " ")), kind.context)
         })
         .collect())
 }
 
-fn cut(text: &str) -> String {
+fn questions(
+    connection: &Connection,
+    target: &Target,
+    batch: &[Kind],
+    options: &Options,
+) -> AppResult<Vec<Question>> {
+    let known = Known::load(connection, &target.setup.list_id, options)?;
+    Ok(texts(connection, target, batch)?
+        .into_iter()
+        .zip(batch)
+        .map(|(text, kind)| Question {
+            text: format!("Row: {text}"),
+            examples: known.like(&kind.pattern),
+        })
+        .collect())
+}
+
+pub fn cut(text: &str) -> String {
     text.chars().take(MAX_LENGTH).collect()
 }
 
@@ -247,6 +263,7 @@ fn cut(text: &str) -> String {
 struct Options {
     ids: Vec<String>,
     labels: Vec<Label>,
+    /// What the model reads, with the description.
     texts: Vec<String>,
 }
 
@@ -265,22 +282,26 @@ impl Options {
         let mut options = Self::default();
         for category in &list.categories {
             let label = Label { category: category.name.clone(), subcategory: None };
-            options.push(&category.id, label);
+            options.push(&category.id, label, &category.description);
             for sub in &category.subcategories {
                 let label =
                     Label { category: category.name.clone(), subcategory: Some(sub.name.clone()) };
-                options.push(&sub.id, label);
+                options.push(&sub.id, label, &sub.description);
             }
         }
         options
     }
 
-    fn push(&mut self, id: &str, label: Label) {
+    fn push(&mut self, id: &str, label: Label, description: &str) {
         self.ids.push(id.to_string());
-        self.texts.push(match &label.subcategory {
-            Some(sub) => format!("{}: {sub}", label.category),
-            None => label.category.clone(),
-        });
+        let mut text = label.category.clone();
+        if let Some(sub) = &label.subcategory {
+            text.push_str(&format!(": {sub}"));
+        }
+        if !description.is_empty() {
+            text.push_str(&format!(" ({description})"));
+        }
+        self.texts.push(text);
         self.labels.push(label);
     }
 
@@ -501,6 +522,7 @@ mod tests {
         let category = |name: &str, subcategories| Category {
             id: name.to_lowercase(),
             name: name.into(),
+            description: String::new(),
             subcategories,
         };
         CategoryList {
@@ -528,7 +550,12 @@ mod tests {
 
     fn save_list(state: &AppState, list: CategoryList) -> AppResult<()> {
         let (identifying, context) = (vec!["pattern".into()], vec!["amount".into()]);
-        lists::save(state, &Categorization { table: "t".into(), list, identifying, context })
+        lists::save(state, &list)?;
+        let list_id = list.id;
+        lists::assign_to_table(
+            state,
+            &Categorization { table: "t".into(), list_id, identifying, context },
+        )
     }
 
     fn execute(state: &AppState, sql: &str) {
@@ -578,7 +605,7 @@ mod tests {
         assert_eq!(run_with(&state, Fake::default()).total, 0);
         let mut longer = list();
         longer.categories[0].subcategories =
-            vec![Category { id: "w".into(), name: "Whatever".into(), subcategories: vec![] }];
+            vec![Category { id: "w".into(), name: "Whatever".into(), ..Category::default() }];
         save_list(&state, longer).unwrap();
         assert_eq!(run_with(&state, Fake::default()).total, 1);
         assert_eq!(rows::clear_automatic(&state, "t").unwrap(), 4);
@@ -653,8 +680,10 @@ mod tests {
 
     #[test]
     fn subcategories_speak_for_their_category() {
-        let options = Options::of(&list());
-        assert_eq!(options.texts, ["Rent", "Insurance", "Insurance: House"]);
+        let mut described = list();
+        described.categories[1].description = "Against damage".into();
+        let options = Options::of(&described);
+        assert_eq!(options.texts, ["Rent", "Insurance (Against damage)", "Insurance: House"]);
         let choice = |option, is_certain| Some(Choice { option, is_certain });
         assert_eq!(options.pick(&[0.4, 0.25, 0.3, 0.05]), choice(2, false));
         assert_eq!(options.pick(&[0.0, 0.92, 0.03, 0.05]), choice(1, true));

@@ -1,8 +1,11 @@
 use tauri::State;
 use tauri::ipc::Channel;
 
-use super::model::{AiProgress, Categories, Categorization, RowPlace, RunOutcome, SimilarRows};
-use super::{lists, rows, run};
+use super::model::{
+    AiProgress, Categories, Categorization, Category, CategoryList, RowPlace, RunOutcome,
+    SimilarRows,
+};
+use super::{lists, rows, run, suggest};
 use crate::ai::{Ai, Helper};
 use crate::core::{AppState, error::AppResult, run_blocking};
 
@@ -12,14 +15,50 @@ pub async fn list_categories(state: State<'_, AppState>) -> AppResult<Categories
     run_blocking(move || lists::list(&state)).await
 }
 
-/// Stores a list of categories and uses it for a table.
 #[tauri::command]
-pub async fn save_categories(
+pub async fn save_category_list(state: State<'_, AppState>, list: CategoryList) -> AppResult<()> {
+    let state = state.inner().clone();
+    run_blocking(move || lists::save(&state, &list)).await
+}
+
+#[tauri::command]
+pub async fn delete_category_list(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    let state = state.inner().clone();
+    run_blocking(move || lists::delete(&state, &id)).await
+}
+
+/// Uses a list of categories for a table.
+#[tauri::command]
+pub async fn use_category_list(
     state: State<'_, AppState>,
     categorization: Categorization,
 ) -> AppResult<()> {
     let state = state.inner().clone();
-    run_blocking(move || lists::save(&state, &categorization)).await
+    run_blocking(move || lists::assign_to_table(&state, &categorization)).await
+}
+
+/// Lets the AI model suggest categories for a table, in addition to the existing ones. Nothing is
+/// stored. Returns false if `stop_ai` ended it.
+#[tauri::command]
+pub async fn suggest_categories(
+    state: State<'_, AppState>,
+    ai: State<'_, Ai>,
+    table: String,
+    existing: Vec<Category>,
+    on_category: Channel<Category>,
+) -> AppResult<bool> {
+    let (state, ai) = (state.inner().clone(), ai.inner().clone());
+    run_blocking(move || {
+        let model = ai.installed()?;
+        ai.run(|task| {
+            let start = || Helper::start(&model, task);
+            suggest::suggest(&state, &table, &existing, task, start, |category| {
+                // The window may be gone.
+                let _ = on_category.send(category);
+            })
+        })
+    })
+    .await
 }
 
 /// Counts the rows without a category.

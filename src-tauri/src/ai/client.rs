@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process::{ChildStdin, ChildStdout, Command, Stdio};
 
 use super::helper::ARGUMENT;
-use super::protocol::{Judge, Question, Request, Response};
+use super::protocol::{Judge, Question, Request, Response, Writer};
 use super::{Task, lock};
 use crate::core::error::{AppError, AppResult};
 
@@ -78,6 +78,24 @@ impl Judge for Helper {
         match self.receive()? {
             Response::Answers(answers) if answers.len() == questions.len() => Ok(answers),
             _ => Err(gone()),
+        }
+    }
+}
+
+impl Writer for Helper {
+    fn write(
+        &mut self,
+        request: &str,
+        grammar: &str,
+        on_text: &mut dyn FnMut(&str),
+    ) -> AppResult<()> {
+        self.send(&Request::Write { request: request.into(), grammar: grammar.into() })?;
+        loop {
+            match self.receive()? {
+                Response::Text(text) => on_text(&text),
+                Response::Ready => return Ok(()),
+                _ => return Err(gone()),
+            }
         }
     }
 }
