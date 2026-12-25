@@ -4,6 +4,7 @@ use super::{
     model::{NewTable, SavedRows, Table, TablePosition},
     service,
 };
+use crate::core::layout::ColumnPlace;
 use crate::core::{AppState, error::AppResult, run_blocking};
 
 #[tauri::command]
@@ -44,4 +45,14 @@ pub async fn save_positions(
 pub async fn reset_positions(state: State<'_, AppState>) -> AppResult<()> {
     let state = state.inner().clone();
     run_blocking(move || service::reset_positions(&state)).await
+}
+
+#[tauri::command]
+pub async fn save_layout(
+    state: State<'_, AppState>,
+    table: String,
+    columns: Vec<ColumnPlace>,
+) -> AppResult<()> {
+    let state = state.inner().clone();
+    run_blocking(move || service::save_layout(&state, &table, &columns)).await
 }

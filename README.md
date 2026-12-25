@@ -54,21 +54,22 @@ Each feature is a module with the same parts:
 - `service.rs` has the logic and its tests. It knows nothing about Tauri.
 - `model.rs` has the types that cross the boundary to the interface.
 
-| Module       | Job                                                                                                |
-| ------------ | -------------------------------------------------------------------------------------------------- |
-| `core`       | Database, staging, column types, key matching, duplicates, filters, linked tables. No feature code |
-| `ai`         | Downloads and runs the language model that picks from a list of options                            |
-| `analysis`   | Reads a CSV file and finds its layout and column types                                             |
-| `merge`      | Suggests and runs a merge of several files                                                         |
-| `enrich`     | Appends all or only new rows to a table, or matches rows on a key                                  |
-| `filter`     | Checks filters and finds values to choose from                                                     |
-| `catalog`    | Lists, creates, renames, deletes and positions tables                                              |
-| `structure`  | Deletes columns and changes their type                                                             |
-| `link`       | Creates linked tables and changes their links                                                      |
-| `browse`     | Serves pages of rows, sorted and filtered                                                          |
-| `chart`      | Turns a table into the few points that a chart draws                                               |
-| `dashboard`  | Stores dashboards, their charts and where the cards are                                            |
-| `categorize` | Lists of categories, and which rows are in them                                                    |
+| Module       | Job                                                                                                          |
+| ------------ | ------------------------------------------------------------------------------------------------------------ |
+| `core`       | Database, staging, column types, key matching, duplicates, filters, formulas, linked tables. No feature code |
+| `ai`         | Downloads and runs the language model that picks from a list of options or writes in a given form            |
+| `analysis`   | Reads a CSV file and finds its layout and column types                                                       |
+| `merge`      | Suggests and runs a merge of several files                                                                   |
+| `enrich`     | Appends all or only new rows to a table, or matches rows on a key                                            |
+| `filter`     | Checks filters and finds values to choose from                                                               |
+| `catalog`    | Lists, creates, renames, deletes and positions tables                                                        |
+| `structure`  | Deletes columns and changes their type                                                                       |
+| `calculate`  | Adds calculated columns and tries their formulas                                                             |
+| `link`       | Creates linked tables and changes their links                                                                |
+| `browse`     | Serves pages of rows, sorted and filtered                                                                    |
+| `chart`      | Turns a table into the few points that a chart draws                                                         |
+| `dashboard`  | Stores dashboards, their charts and where the cards are                                                      |
+| `categorize` | Lists of categories, and which rows are in them                                                              |
 
 Features may use `core`, but not each other.
 
@@ -86,6 +87,31 @@ source appear at once and nothing has to be copied.
 - Values that do not fit a chosen type are empty in the view, so they can never break it.
 - Sources have to be stored tables. Linked tables cannot read from each other, which rules out circles.
 - `browse` reads the sources directly, because views have no row ids to page by.
+
+### Calculated columns
+
+A calculated column gets its values from a formula in DAX, such as
+`IF([Direction] = "OUT", [Amount] * -1, [Amount])`. That way tables that write the same thing
+differently can be lined up before they are linked.
+
+- `core/formula` reads a formula and turns it into one SQL expression. To add a function, add it to the
+  list in `functions.rs`, which the interface shows too. Only functions that work on a single row are
+  possible, so there is no `SUM` over a column.
+- As in DAX, text is compared without regard to case, and an empty value counts as zero or empty text in
+  sums and comparisons. Unlike in DAX, a row for which the formula fails is empty, for example when
+  dividing by zero, and text only becomes a number with `VALUE`.
+- The values are stored in the table like all others, so filters, charts, categories and linked tables
+  need no code for them. The formulas are in `meta.calculated_columns`.
+- In return, any code that adds rows or changes types calls `calculated::sync` before `linked::sync`, in
+  the same transaction. Code that only changes values calls `calculated::refresh` with the names of the
+  columns. A change that a formula does not survive fails as a whole.
+- Formulas never become part of `ALTER TABLE` or a view, because DuckDB may not be able to open the file
+  after a crash then. See `convert` in `core/convert.rs`.
+- Imports do not fill calculated columns, even if the file has a column with the same name.
+
+The order of columns in the table view and which ones are hidden (`core/layout.rs`) only affects that
+view. `Table.columns` always has all columns in stored order, which is also the order of the values in
+a row.
 
 ### Dashboards and charts
 
@@ -157,10 +183,18 @@ source appear at once and nothing has to be copied.
 - `categorize/suggest.rs` lets the model write new categories for the 60 most telling kinds of rows. A
   grammar fixes the form of the text. The suggestions are a draft in the interface until the user saves
   them.
+- `calculate/suggest.rs` turns a description into a formula. The model sees the columns with typical
+  values (`core/samples.rs`), all functions, and some common formulas. `core/formula/grammar.rs` makes a
+  grammar from the functions and columns, so the model cannot make up others. Each formula is tried
+  on the first rows, and a mistake goes back to the model, up to three times in all. The user sees the
+  result and saves it.
+- `link/suggest.rs` pairs columns of a linked table whose names differ. The interface pairs the same names
+  before, which also works without the model. Only columns with types that fit can become a pair.
 - The model runs in a helper process: the app starts itself with a special argument and talks to it
   over standard input and output. A crash cannot take the app down, and the memory is free after a run.
-- Tests use a fake `Judge`. To test the real model, download it in the app and run
-  `FIDASHY_MODEL=<path of the .gguf file> cargo test the_model -- --ignored`.
+- Tests use a fake `Judge` or `Writer`. To test the real model, download it in the app and run
+  `FIDASHY_MODEL=<path of the .gguf file> cargo test the_model -- --ignored --test-threads 1`. Run these
+  after a change to what the model reads, because a few words can make the results better or worse.
 - The download is the only network access. `ai/download.rs` has the address and the checksum of the
   file.
 

@@ -55,3 +55,16 @@ pub enum Response {
     /// Written for the user.
     Failed(String),
 }
+
+/// Lets several runs in a test share a model, because loading it takes long.
+#[cfg(test)]
+impl Writer for &mut (dyn Writer + '_) {
+    fn write(
+        &mut self,
+        request: &str,
+        grammar: &str,
+        on_text: &mut dyn FnMut(&str),
+    ) -> AppResult<()> {
+        (**self).write(request, grammar, on_text)
+    }
+}

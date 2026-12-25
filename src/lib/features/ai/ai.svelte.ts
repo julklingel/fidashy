@@ -24,6 +24,8 @@ export class Ai {
 	run = $state.raw<{ table: string; progress: AiProgress | null } | null>(null);
 	/** The category table that the model suggests categories for. */
 	suggesting = $state.raw<{ list: string; table: string; found: number } | null>(null);
+	/** Whether a form waits for the model, such as for a formula. */
+	helping = $state(false);
 	/** Grows when a run has saved more categories. */
 	version = $state(0);
 	stopping = $state(false);
@@ -34,7 +36,7 @@ export class Ai {
 	constructor(readonly onfinished: () => void) {}
 
 	get busy(): boolean {
-		return this.download !== null || this.run !== null || this.suggesting !== null;
+		return this.download !== null || this.run !== null || this.suggesting !== null || this.helping;
 	}
 
 	async refresh() {
@@ -94,14 +96,7 @@ export class Ai {
 
 	/** Adds categories that fit the rows of a table to a draft, for the user to refine. */
 	async suggest(list: string, table: string, draft: CategoryDraft) {
-		if (this.busy) {
-			toast.info('The AI model is busy with something else.');
-			return;
-		}
-		if (!this.status?.isInstalled) {
-			this.configuring = true;
-			return;
-		}
+		if (!this.#isReady()) return;
 		let found = 0;
 		this.suggesting = { list, table, found };
 		try {
@@ -122,6 +117,32 @@ export class Ai {
 			this.suggesting = null;
 			this.stopping = false;
 		}
+	}
+
+	/**
+	 * Lets the model do something for a form that is open. Returns `null` if there is no result,
+	 * because it failed, was stopped, or the model is not there yet. The user knows about it then.
+	 */
+	async help<T>(work: () => Promise<T | null>): Promise<T | null> {
+		if (!this.#isReady()) return null;
+		this.helping = true;
+		try {
+			return await work();
+		} catch (error) {
+			toast.error(messageOf(error));
+			return null;
+		} finally {
+			this.helping = false;
+			this.stopping = false;
+		}
+	}
+
+	/** Offers to download the model if it is missing. */
+	#isReady(): boolean {
+		if (this.busy) toast.info('The AI model is busy with something else.');
+		else if (!this.status?.isInstalled) this.configuring = true;
+		else return true;
+		return false;
 	}
 
 	async stop() {

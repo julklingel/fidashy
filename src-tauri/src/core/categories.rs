@@ -119,6 +119,17 @@ pub fn table_renamed(connection: &Connection, from: &str, to: &str) -> AppResult
     Ok(())
 }
 
+/// Follows a column that says what a row is about. Results are never renamed.
+pub fn column_renamed(connection: &Connection, table: &str, from: &str, to: &str) -> AppResult<()> {
+    let Some(mut setup) = find(connection, table)? else { return Ok(()) };
+    for name in setup.identifying.iter_mut().chain(&mut setup.context) {
+        if name == from {
+            *name = to.to_string();
+        }
+    }
+    save(connection, &setup)
+}
+
 /// Adapts the setup after columns were deleted. Without one of its results a table no longer has
 /// categories, and what is left of them are ordinary columns.
 pub fn sync(connection: &Connection, table: &str) -> AppResult<()> {

@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::Path;
 
 use duckdb::Connection;
@@ -5,6 +6,7 @@ use polars::prelude::*;
 
 use super::model::*;
 use crate::core::AppState;
+use crate::core::calculated;
 use crate::core::columns::{ColumnType, UniqueNames, align};
 use crate::core::database::{self, TableColumn, parquet_source, quote};
 use crate::core::duplicates::{self, DuplicateCheck, RowIdentity};
@@ -64,7 +66,8 @@ fn match_table(
     table: &str,
 ) -> AppResult<TableMatch> {
     let columns = database::table_columns(connection, table)?;
-    let targets = targets(&columns, dataset, None);
+    let calculated = calculated::formulas(connection, table)?;
+    let targets = targets(&columns, &calculated, dataset, None);
     let shared_columns: Vec<_> = targets
         .iter()
         .filter_map(|target| {
@@ -163,7 +166,9 @@ pub fn check(
 pub fn check_append(state: &AppState, plan: &AppendPlan) -> AppResult<DuplicateCheck> {
     let dataset = state.staging.get(&plan.dataset_id)?;
     let connection = state.db.reader()?;
-    let targets = targets(&database::table_columns(&connection, &plan.table)?, &dataset, None);
+    let columns = database::table_columns(&connection, &plan.table)?;
+    let calculated = calculated::formulas(&connection, &plan.table)?;
+    let targets = targets(&columns, &calculated, &dataset, None);
     let comparison = Comparison::new(&targets, plan.compare.as_deref())?;
     let known = state.staging.temp_file("parquet");
     database::export(&connection, &plan.table, &comparison.table_columns(), &known)?;
@@ -184,7 +189,8 @@ pub fn append(state: &AppState, plan: &AppendPlan) -> AppResult<Outcome> {
     let mut connection = state.db.writer();
     let columns = database::table_columns(&connection, table)?;
     let before = database::row_count(&connection, table)?;
-    let targets = targets(&columns, &dataset, None);
+    let calculated = calculated::formulas(&connection, table)?;
+    let targets = targets(&columns, &calculated, &dataset, None);
     let incoming: Vec<_> = targets.iter().filter(|t| t.in_dataset.is_some()).collect();
 
     let aligned = state.staging.temp_file("parquet");
@@ -241,6 +247,7 @@ pub fn append(state: &AppState, plan: &AppendPlan) -> AppResult<Outcome> {
         restored(incoming.iter().copied()),
         parquet_source(&aligned),
     ))?;
+    calculated::sync(&transaction, table)?;
     linked::sync(&transaction, table)?;
     transaction.commit()?;
 
@@ -341,7 +348,9 @@ pub fn enrich(state: &AppState, plan: &EnrichPlan) -> AppResult<Outcome> {
     let table_key = database::find_column(&columns, &plan.table_key)?;
     let key_type = table_key.kind.common(dataset.column(&plan.dataset_key)?.kind);
 
-    let mut targets = targets(&columns, &dataset, Some((&plan.table_key, &plan.dataset_key)));
+    let calculated = calculated::formulas(&connection, &plan.table)?;
+    let key = Some((plan.table_key.as_str(), plan.dataset_key.as_str()));
+    let mut targets = targets(&columns, &calculated, &dataset, key);
     targets.retain(|target| {
         target.in_table.is_some()
             || target.in_dataset.as_ref().is_some_and(|name| plan.new_columns.contains(name))
@@ -435,6 +444,7 @@ pub fn enrich(state: &AppState, plan: &EnrichPlan) -> AppResult<Outcome> {
             "The result has fewer rows than the table. Nothing was changed.".into(),
         ));
     }
+    calculated::sync(&transaction, &plan.table)?;
     linked::sync(&transaction, &plan.table)?;
     transaction.commit()?;
 
@@ -448,8 +458,14 @@ pub fn enrich(state: &AppState, plan: &EnrichPlan) -> AppResult<Outcome> {
 }
 
 /// The columns of the table followed by the ones only the dataset has. `key` pairs two columns
-/// whose names may differ.
-fn targets(columns: &[TableColumn], dataset: &Dataset, key: Option<(&str, &str)>) -> Vec<Target> {
+/// whose names may differ. A dataset column with the name of a calculated one is left out, because
+/// the table works out these values itself.
+fn targets(
+    columns: &[TableColumn],
+    calculated: &HashMap<String, String>,
+    dataset: &Dataset,
+    key: Option<(&str, &str)>,
+) -> Vec<Target> {
     let (table_key, dataset_key) = key.unzip();
     let mut pairs = align(
         columns.iter().map(|c| c.name.as_str()).filter(|name| Some(*name) != table_key),
@@ -464,7 +480,11 @@ fn targets(columns: &[TableColumn], dataset: &Dataset, key: Option<(&str, &str)>
         .iter()
         .map(|own| {
             unique.claim(&own.name);
-            let incoming = dataset.columns.iter().find(|c| pairs.get(&c.name) == Some(&own.name));
+            let incoming = dataset
+                .columns
+                .iter()
+                .filter(|_| !calculated.contains_key(&own.name))
+                .find(|c| pairs.get(&c.name) == Some(&own.name));
             // A dataset column without any values fits every type.
             let kind = incoming
                 .filter(|c| c.empty_count < dataset.row_count)
