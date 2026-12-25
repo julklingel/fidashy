@@ -4,6 +4,7 @@ use duckdb::{Connection, params};
 
 use super::model::{Column, NewTable, Position, SavedRows, Table, TablePosition};
 use crate::core::AppState;
+use crate::core::charts;
 use crate::core::database::{self, parquet_source, quote};
 use crate::core::duplicates::RowIdentity;
 use crate::core::error::AppResult;
@@ -81,6 +82,7 @@ pub fn rename_table(state: &AppState, from: &str, to: &str) -> AppResult<()> {
         "UPDATE meta.table_positions SET table_name = ? WHERE table_name = ?",
         [to, from],
     )?;
+    charts::table_renamed(&transaction, from, to)?;
     transaction.commit()?;
     Ok(())
 }

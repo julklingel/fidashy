@@ -5,6 +5,8 @@ import { catalog, messageOf, type Position, type Table } from '#lib/api/index.ts
 export class Catalog {
 	tables = $state.raw<Table[]>([]);
 	loaded = $state(false);
+	/** Counts how often the tables were read, which happens after every change of their content. */
+	version = $state(0);
 	error = $state<string | null>(null);
 
 	get(name: string | null): Table | undefined {
@@ -19,6 +21,7 @@ export class Catalog {
 			this.error = messageOf(error);
 		} finally {
 			this.loaded = true;
+			this.version += 1;
 		}
 	}
 

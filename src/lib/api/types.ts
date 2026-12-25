@@ -1,3 +1,5 @@
+import type { Filter } from './filters.ts';
+
 /** Mirrors the serialized models in `src-tauri/src`. Keep both sides in step. */
 
 export type ColumnType = 'text' | 'integer' | 'decimal' | 'boolean' | 'date' | 'timestamp';
@@ -235,15 +237,6 @@ export interface EnrichOutcome extends SavedRows {
 }
 
 // browse
-
-export type FilterOperator =
-	'contains' | 'equals' | 'notEquals' | 'greaterThan' | 'lessThan' | 'isEmpty' | 'isNotEmpty';
-
-export interface Filter {
-	column: string;
-	operator: FilterOperator;
-	value: string;
-}
 
 export interface Sort {
 	column: string;

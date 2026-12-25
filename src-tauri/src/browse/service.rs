@@ -1,14 +1,14 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use duckdb::{Connection, params_from_iter};
+use duckdb::Connection;
 use uuid::Uuid;
 
 use super::model::*;
 use crate::core::AppState;
-use crate::core::columns::ColumnType;
 use crate::core::database::{self, SCRATCH, TableColumn, quote};
 use crate::core::error::{AppError, AppResult};
+use crate::core::filters;
 use crate::core::linked::{self, RowSource};
 
 const MAX_PAGE: u64 = 1_000;
@@ -19,6 +19,8 @@ pub struct Views(Arc<Mutex<HashMap<String, OpenView>>>);
 
 #[derive(Clone)]
 struct OpenView {
+    /// Label of the window that shows it.
+    window: String,
     segments: Vec<Segment>,
     /// Scratch table that lists row ids in display order. Without one, the position is the row id.
     order: Option<String>,
@@ -51,7 +53,7 @@ impl Views {
     }
 }
 
-pub fn open(state: &AppState, views: &Views, query: &Query) -> AppResult<View> {
+pub fn open(state: &AppState, views: &Views, window: &str, query: &Query) -> AppResult<View> {
     let connection = state.db.reader()?;
     let columns = database::table_columns(&connection, &query.table)?;
     let segments = segments(&connection, &query.table)?;
@@ -66,7 +68,7 @@ pub fn open(state: &AppState, views: &Views, query: &Query) -> AppResult<View> {
         let row_count = materialize(&connection, query, &columns, &segments, &order)?;
         (Some(order), row_count)
     };
-    views.with(|open| open.insert(id.clone(), OpenView { segments, order }));
+    views.with(|open| open.insert(id.clone(), OpenView { window: window.into(), segments, order }));
     Ok(View { id, row_count })
 }
 
@@ -157,6 +159,14 @@ pub fn close(state: &AppState, views: &Views, id: &str) -> AppResult<()> {
     Ok(())
 }
 
+/// Closes what a window left open. A window that closes cannot do this itself.
+pub fn close_all(state: &AppState, views: &Views, window: &str) -> AppResult<()> {
+    let ids: Vec<_> = views.with(|open| {
+        open.iter().filter(|(_, view)| view.window == window).map(|(id, _)| id.clone()).collect()
+    });
+    ids.iter().try_for_each(|id| close(state, views, id))
+}
+
 /// Stores the ids of matching rows in display order and returns how many there are.
 fn materialize(
     connection: &Connection,
@@ -166,19 +176,8 @@ fn materialize(
     order: &str,
 ) -> AppResult<u64> {
     const ID: &str = "__fidashy_id";
-    let mut conditions = Vec::new();
-    let mut values = Vec::new();
-    for filter in &query.filters {
-        let (condition, value) =
-            condition(database::find_column(columns, &filter.column)?, filter)?;
-        conditions.push(condition);
-        values.extend(value);
-    }
-    let filter = if conditions.is_empty() {
-        String::new()
-    } else {
-        format!("WHERE {}", conditions.join(" AND "))
-    };
+    let filter = filters::condition(columns, &query.filters)?
+        .map_or(String::new(), |condition| format!("WHERE {condition}"));
     let sort = match &query.sort {
         None => String::new(),
         Some(sort) => format!(
@@ -210,65 +209,14 @@ fn materialize(
         "CREATE TABLE {order} AS
          SELECT {ID} AS row FROM ({rows}) {filter} ORDER BY {sort} {ID}"
     );
-    connection.execute(&sql, params_from_iter(values))?;
+    connection.execute_batch(&sql)?;
     Ok(connection.query_row(&format!("SELECT count(*) FROM {order}"), [], |row| row.get(0))?)
-}
-
-fn condition(column: &TableColumn, filter: &Filter) -> AppResult<(String, Option<String>)> {
-    let name = quote(&column.name);
-    let value = filter.value.trim().to_string();
-    let comparison = |sign: &str| -> AppResult<(String, Option<String>)> {
-        let value = comparable_value(column, &value)?;
-        // Comparing as the widest matching type lets `> 1.5` work on whole numbers.
-        let sql_type = match column.kind {
-            ColumnType::Integer | ColumnType::Decimal => "DOUBLE",
-            kind => kind.to_sql(),
-        };
-        // Whole numbers are compared exactly, since large ones lose digits as decimals.
-        let sql_type = if column.kind == ColumnType::Integer && value.parse::<i64>().is_ok() {
-            "BIGINT"
-        } else {
-            sql_type
-        };
-        Ok((format!("{name} {sign} CAST(? AS {sql_type})"), Some(value)))
-    };
-    match filter.operator {
-        Operator::Contains => Ok((
-            format!("contains(lower(CAST({name} AS VARCHAR)), lower(?))"),
-            Some(filter.value.clone()),
-        )),
-        Operator::Equals => comparison("="),
-        // Rows without a value are different from any value.
-        Operator::NotEquals => comparison("IS DISTINCT FROM"),
-        Operator::GreaterThan => comparison(">"),
-        Operator::LessThan => comparison("<"),
-        Operator::IsEmpty => Ok((format!("{name} IS NULL"), None)),
-        Operator::IsNotEmpty => Ok((format!("{name} IS NOT NULL"), None)),
-    }
-}
-
-fn comparable_value(column: &TableColumn, value: &str) -> AppResult<String> {
-    let expected = match column.kind {
-        ColumnType::Integer | ColumnType::Decimal if value.parse::<f64>().is_err() => "a number",
-        ColumnType::Boolean if value.parse::<bool>().is_err() => "true or false",
-        ColumnType::Date | ColumnType::Timestamp if !starts_like_a_date(value) => {
-            "a date such as 2024-12-31"
-        }
-        _ => return Ok(value.to_string()),
-    };
-    Err(AppError::invalid(format!("“{}” needs {expected}.", column.name)))
-}
-
-fn starts_like_a_date(value: &str) -> bool {
-    let parts: Vec<_> = value.get(..10).unwrap_or_default().split('-').collect();
-    matches!(parts[..], [y, m, d]
-        if y.len() == 4 && y.parse::<u16>().is_ok()
-            && matches!(m.parse::<u8>(), Ok(1..=12)) && matches!(d.parse::<u8>(), Ok(1..=31)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::filters::{Filter, Operator};
     use crate::core::linked::{ColumnLink, LinkedColumn, LinkedTable};
     use crate::core::testing;
     use tempfile::TempDir;
@@ -297,7 +245,7 @@ mod tests {
                 .map(|(column, operator, value)| Filter {
                     column: (*column).into(),
                     operator: *operator,
-                    value: (*value).into(),
+                    values: value.split('|').map(Into::into).collect(),
                 })
                 .collect(),
         }
@@ -310,7 +258,7 @@ mod tests {
     #[test]
     fn pages_through_the_plain_table() {
         let (state, views, _dir) = setup();
-        let view = open(&state, &views, &query(None, &[])).unwrap();
+        let view = open(&state, &views, "main", &query(None, &[])).unwrap();
         assert_eq!(view.row_count, 300_000);
         let rows = fetch(&state, &views, &view.id, 299_998, 100).unwrap();
         assert_eq!(first_column(&rows), ["299998", "299999"]);
@@ -321,7 +269,7 @@ mod tests {
     #[test]
     fn sorts_with_empty_values_last_and_stays_stable() {
         let (state, views, _dir) = setup();
-        let view = open(&state, &views, &query(Some(("label", true)), &[])).unwrap();
+        let view = open(&state, &views, "main", &query(Some(("label", true)), &[])).unwrap();
         let rows = fetch(&state, &views, &view.id, 0, 2).unwrap();
         assert_eq!(first_column(&rows), ["99999", "99998"]);
         let rows = fetch(&state, &views, &view.id, 299_998, 5).unwrap();
@@ -335,10 +283,21 @@ mod tests {
     }
 
     #[test]
+    fn a_closed_window_leaves_no_views() {
+        let (state, views, _dir) = setup();
+        let sorted = query(Some(("n", true)), &[]);
+        let other = open(&state, &views, "rows-1", &sorted).unwrap();
+        let own = open(&state, &views, "main", &sorted).unwrap();
+        close_all(&state, &views, "rows-1").unwrap();
+        assert!(fetch(&state, &views, &other.id, 0, 1).is_err());
+        assert!(fetch(&state, &views, &own.id, 0, 1).is_ok());
+    }
+
+    #[test]
     fn filters() {
         let (state, views, _dir) = setup();
         let count = |filters: &[(&str, Operator, &str)]| {
-            open(&state, &views, &query(None, filters)).map(|view| view.row_count)
+            open(&state, &views, "main", &query(None, filters)).map(|view| view.row_count)
         };
         assert_eq!(count(&[("label", Operator::Contains, "ITEM 29999")]).unwrap(), 10);
         assert_eq!(count(&[("label", Operator::IsEmpty, "")]).unwrap(), 30_000);
@@ -349,6 +308,14 @@ mod tests {
             count(&[("n", Operator::GreaterThan, "10"), ("n", Operator::LessThan, "13")]).unwrap(),
             2
         );
+        assert_eq!(count(&[("n", Operator::AtLeast, "299990")]).unwrap(), 10);
+        assert_eq!(count(&[("label", Operator::Equals, "Item 1 ")]).unwrap(), 0);
+        let either = ("n", Operator::Equals, "7|9");
+        assert_eq!(count(&[either]).unwrap(), 2);
+        assert_eq!(count(&[either, ("n", Operator::LessThan, "8")]).unwrap(), 1);
+        assert_eq!(count(&[either, ("n", Operator::Equals, "8")]).unwrap(), 0);
+        assert_eq!(count(&[("n", Operator::NotEquals, "7|9")]).unwrap(), 299_998);
+        assert_eq!(count(&[("label", Operator::Equals, "x' OR 1=1 --")]).unwrap(), 0);
         assert!(matches!(count(&[("n", Operator::Equals, "x' OR 1")]), Err(AppError::Invalid(_))));
         assert!(matches!(count(&[("day", Operator::Equals, "soon")]), Err(AppError::Invalid(_))));
     }
@@ -357,7 +324,7 @@ mod tests {
     fn tables_with_deleted_rows_page_correctly() {
         let (state, views, _dir) = setup();
         state.db.writer().execute_batch("DELETE FROM t WHERE n < 5").unwrap();
-        let view = open(&state, &views, &query(None, &[])).unwrap();
+        let view = open(&state, &views, "main", &query(None, &[])).unwrap();
         let rows = fetch(&state, &views, &view.id, 0, 2).unwrap();
         assert_eq!(first_column(&rows), ["5", "6"]);
     }
@@ -383,7 +350,7 @@ mod tests {
         crate::link::create(&state, "both", &definition).unwrap();
         let page = |sort, filters: &[_], offset| {
             let query = Query { table: "both".into(), ..query(sort, filters) };
-            let view = open(&state, &views, &query).unwrap();
+            let view = open(&state, &views, "main", &query).unwrap();
             let rows = fetch(&state, &views, &view.id, offset, 3).unwrap();
             let numbers = first_column(&rows).iter().map(|n| n.parse().unwrap()).collect();
             (view.row_count, numbers)

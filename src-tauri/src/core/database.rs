@@ -53,6 +53,7 @@ impl Database {
         let root = Connection::open(path)?;
         root.execute_batch(&format!("ATTACH ':memory:' AS {SCRATCH}"))?;
         root.execute_batch(include_str!("schema.sql"))?;
+        root.execute_batch(include_str!("dashboards.sql"))?;
         let writer = root.try_clone()?;
         Ok(Self { root: Mutex::new(root), writer: Mutex::new(writer) })
     }

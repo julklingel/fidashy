@@ -4,6 +4,9 @@ export const SPLASH_TARGET = 'data-splash-target';
 /** Shows the app after this time, even if it is not ready. */
 const LONGEST_WAIT = 3000;
 
+/** For windows that open without the animation. */
+export const skipSplash = () => document.getElementById('splash')?.remove();
+
 /**
  * Ends the opening animation of `app.html`: waits until the logo is drawn and the app is ready,
  * then moves the logo to its place in the app while the app fades in.

@@ -1,10 +1,8 @@
 <script lang="ts">
 	import LayoutGridIcon from '@lucide/svelte/icons/layout-grid';
-	import Link2Icon from '@lucide/svelte/icons/link-2';
 	import MoonIcon from '@lucide/svelte/icons/moon';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import SunIcon from '@lucide/svelte/icons/sun';
-	import Table2Icon from '@lucide/svelte/icons/table-2';
 	import { mode, toggleMode } from 'mode-watcher';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -12,6 +10,8 @@
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.ts';
 	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
+	import TableIcon from '#lib/features/catalog/TableIcon.svelte';
+	import DashboardNav from '#lib/features/dashboard/DashboardNav.svelte';
 	import { useImportSession } from '#lib/features/import/session.svelte.ts';
 	import { formatCompact } from '#lib/format.ts';
 	import SidebarSection from './SidebarSection.svelte';
@@ -59,7 +59,7 @@
 									title={table.name}
 									{...props}
 								>
-									{#if table.linked}<Link2Icon />{:else}<Table2Icon />{/if}
+									<TableIcon {table} />
 									<span class="truncate">{table.name}</span>
 									<span class="ml-auto text-xs text-muted-foreground tabular-nums">
 										{formatCompact(table.rowCount)}
@@ -71,6 +71,7 @@
 				{/each}
 			</SidebarSection>
 		{/if}
+		<DashboardNav />
 	</Sidebar.Content>
 	<Sidebar.Footer>
 		<Button variant="ghost" size="sm" class="justify-start" onclick={toggleMode}>

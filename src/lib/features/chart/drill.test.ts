@@ -1,0 +1,79 @@
+import { describe, expect, it } from 'vitest';
+import type { ChartData, ChartLabel, ChartSpec, Filter } from '#lib/api/index.ts';
+import { describePoint, nearestLine, pointFilters, stackedPart } from './drill.ts';
+import type { PlotRow } from './plot.ts';
+
+const value = (value: string | null): ChartLabel => ({ type: 'value', value });
+const other: ChartLabel = { type: 'other' };
+const filter = (column: string, operator: Filter['operator'], ...values: string[]): Filter => ({
+	column,
+	operator,
+	values
+});
+
+const spec: ChartSpec = {
+	kind: 'bar',
+	table: 'orders',
+	x: 'shop',
+	grain: null,
+	aggregate: 'count',
+	y: null,
+	category: null,
+	filters: []
+};
+
+const data = (points: Partial<ChartData['points'][0]>[], series = [value(null)]): ChartData => ({
+	axis: { type: 'names' },
+	series,
+	points: points.map((point) => ({ x: other, end: null, values: [1], ...point })),
+	hiddenValues: 0,
+	negativeValues: 0,
+	skippedRows: 0
+});
+
+describe('pointFilters', () => {
+	it('finds names, empty cells and the rest', () => {
+		const shops = data([{ x: value('Rome') }, { x: value(null) }, { x: other }]);
+		const of = (point: number) => pointFilters(spec, shops, { point, series: null });
+		expect(of(0)).toEqual([filter('shop', 'equals', 'Rome')]);
+		expect(of(1)).toEqual([filter('shop', 'isEmpty')]);
+		expect(of(2)).toEqual([filter('shop', 'notEquals', 'Rome'), filter('shop', 'isNotEmpty')]);
+	});
+
+	it('finds periods and one category', () => {
+		const days = data(
+			[{ x: value('2024-01-01T00:00:00'), end: '2024-01-01T01:00:00' }],
+			[value('Rome'), other]
+		);
+		const byShop = { ...spec, x: 'day', category: 'shop' };
+		const period = [
+			filter('day', 'atLeast', '2024-01-01'),
+			filter('day', 'lessThan', '2024-01-01 01:00:00')
+		];
+		expect(pointFilters(byShop, days, { point: 0, series: null })).toEqual(period);
+		expect(pointFilters(byShop, days, { point: 0, series: 1 })).toEqual([
+			...period,
+			filter('shop', 'notEquals', 'Rome')
+		]);
+	});
+});
+
+it('names a point', () => {
+	const shops = data([{ x: value('Rome') }], [value('Bread'), other]);
+	expect(describePoint(shops, { point: 0, series: null })).toBe('Rome');
+	expect(describePoint(shops, { point: 0, series: 1 })).toBe('Other, Rome');
+});
+
+describe('parts under the pointer', () => {
+	const row = { s0: 10, s1: -5, s2: null, s3: 20 } as unknown as PlotRow;
+
+	it('finds the part of a stacked bar', () => {
+		const parts = [5, 10, 29, 30, -1, -5, -6].map((value) => stackedPart(row, 4, value));
+		expect(parts).toEqual([0, 3, 3, null, 1, 1, null]);
+	});
+
+	it('finds the nearest line', () => {
+		expect([100, 14, 0].map((value) => nearestLine(row, 4, value))).toEqual([3, 0, 1]);
+		expect(nearestLine({ s0: null } as unknown as PlotRow, 1, 0)).toBeNull();
+	});
+});

@@ -7,12 +7,13 @@ use crate::core::{AppState, error::AppResult, run_blocking};
 /// Prepares a query. Sorting and filtering happen once here, not again for every page.
 #[tauri::command]
 pub async fn open_view(
+    window: tauri::WebviewWindow,
     state: State<'_, AppState>,
     views: State<'_, Views>,
     query: Query,
 ) -> AppResult<View> {
     let (state, views) = (state.inner().clone(), views.inner().clone());
-    run_blocking(move || service::open(&state, &views, &query)).await
+    run_blocking(move || service::open(&state, &views, window.label(), &query)).await
 }
 
 /// Reads rows by position, as display text in the column order of the table.

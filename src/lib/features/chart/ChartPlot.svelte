@@ -1,0 +1,113 @@
+<script lang="ts">
+	import type { ChartState } from 'layerchart';
+	import { onDestroy } from 'svelte';
+	import type { ChartData, ChartSpec } from '#lib/api/index.ts';
+	import * as Chart from '#lib/components/ui/chart/index.ts';
+	import { cn } from '#lib/utils.ts';
+	import BarPlot from './BarPlot.svelte';
+	import { describePoint, pointRows, type PointRef, type PointRows } from './drill.ts';
+	import LinePlot from './LinePlot.svelte';
+	import PiePlot from './PiePlot.svelte';
+	import { arrangeLike, pieLegend, toPlot } from './plot.ts';
+	import PlotLegend from './PlotLegend.svelte';
+	import PointMenu from './PointMenu.svelte';
+	import { describeSpec, describeValue, isAdditive, withFilters } from './spec.ts';
+
+	interface Props {
+		spec: ChartSpec;
+		data: ChartData;
+		/** The chart with all of its rows, if `data` has only some of them. */
+		base?: ChartData;
+		/** Offers to show the rows with these filters, which include those of the chart. */
+		ondrill?: (rows: PointRows) => void;
+		/** A click on a point. */
+		onpick?: (rows: PointRows) => void;
+		/** The pointer is on another point, or on none. */
+		onhover?: (rows: PointRows | null) => void;
+	}
+
+	let { spec, data: unordered, base = unordered, ondrill, onpick, onhover }: Props = $props();
+
+	let drawing = $state<{ pointAt: (event: MouseEvent) => PointRef | null }>();
+	let chart = $state<ChartState>();
+	let hovered = $state.raw<PointRef | null>(null);
+
+	const data = $derived(arrangeLike(unordered, base));
+	const plot = $derived(toPlot(data, describeValue(spec), base));
+	const isPie = $derived(spec.kind === 'pie');
+	const config = $derived(
+		Object.fromEntries(plot.series.map(({ key, label, color }) => [key, { label, color }]))
+	);
+
+	function locate(event: MouseEvent): PointRef | null {
+		const point = drawing?.pointAt(event) ?? null;
+		return point && spec.category === null ? { ...point, series: null } : point;
+	}
+
+	function locateForMenu(event: MouseEvent): PointRef | null {
+		const point = locate(event);
+		// It would cover the menu.
+		chart?.tooltip.hide();
+		return point;
+	}
+
+	function hover(point: PointRef | null) {
+		if (point?.point === hovered?.point && point?.series === hovered?.series) return;
+		hovered = point;
+		onhover?.(point && pointRows(spec, data, point));
+	}
+
+	function pick(event: MouseEvent) {
+		const point = locate(event);
+		if (point) onpick?.(pointRows(spec, data, point));
+	}
+
+	function drill(point: PointRef) {
+		const { name, filters } = pointRows(spec, data, point);
+		ondrill?.({ name, filters: withFilters(spec, filters).filters });
+	}
+
+	onDestroy(() => hover(null));
+</script>
+
+<div
+	class={cn('flex size-full min-h-0 flex-col gap-2', onpick && hovered && 'cursor-pointer')}
+	role="presentation"
+	onpointermove={onhover && ((event) => hover(locate(event)))}
+	onpointerleave={() => hover(null)}
+	onclick={onpick && pick}
+>
+	{#if ondrill}
+		<PointMenu
+			locate={locateForMenu}
+			describe={(point) => describePoint(data, point)}
+			onpick={drill}
+		>
+			{@render drawn()}
+		</PointMenu>
+	{:else}
+		<div class="min-h-0 w-full flex-1">{@render drawn()}</div>
+	{/if}
+	{#if isPie}
+		<PlotLegend items={pieLegend(plot)} />
+	{:else if spec.category !== null}
+		<PlotLegend items={plot.series} />
+	{/if}
+</div>
+
+{#snippet drawn()}
+	<Chart.Container
+		{config}
+		class="aspect-auto size-full"
+		role="img"
+		aria-label={describeSpec(spec)}
+	>
+		{#if isPie}
+			<PiePlot bind:this={drawing} bind:chart {plot} />
+		{:else if spec.kind === 'line'}
+			<LinePlot bind:this={drawing} bind:chart {plot} axis={data.axis} />
+		{:else}
+			<BarPlot bind:this={drawing} bind:chart {plot} stacked={isAdditive(spec)} />
+		{/if}
+	</Chart.Container>
+{/snippet}
