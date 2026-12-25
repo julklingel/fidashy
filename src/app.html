@@ -2,12 +2,124 @@
 <html lang="en">
 	<head>
 		<meta charset="utf-8" />
-		<link rel="icon" href="%sveltekit.assets%/favicon.png" />
+		<link rel="icon" href="%sveltekit.assets%/favicon.svg" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<title>Fidashy</title>
+		<script>
+			// Sets the theme before the first paint. ModeWatcher takes over once the app runs.
+			(() => {
+				const mode = localStorage.getItem('mode-watcher-mode');
+				const systemDark = matchMedia('(prefers-color-scheme: dark)').matches;
+				const dark = mode === 'dark' || (mode !== 'light' && systemDark);
+				document.documentElement.classList.toggle('dark', dark);
+				document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+			})();
+		</script>
+		<!--
+			The opening animation. It is here and not in a component, so that it shows while the app is
+			still loading. `features/shell/splash.ts` ends it. The colors repeat tokens of `app.css`.
+		-->
+		<style>
+			#splash {
+				position: fixed;
+				inset: 0;
+				z-index: 100;
+				display: grid;
+				place-items: center;
+			}
+			#splash-backdrop {
+				position: absolute;
+				inset: 0;
+				background: oklch(0.995 0.002 132);
+			}
+			.dark #splash-backdrop {
+				background: oklch(0.182 0.012 135);
+			}
+			#splash-logo {
+				position: relative;
+				width: 88px;
+				height: 88px;
+				transform-origin: 0 0;
+			}
+			#splash-logo mask path {
+				fill: none;
+				stroke: #fff;
+				stroke-dasharray: 1 2;
+			}
+			#splash-logo mask .cover {
+				fill: #000;
+				stroke: none;
+			}
+			@media (prefers-reduced-motion: no-preference) {
+				#splash-logo {
+					animation: splash-in 0.3s ease-out both;
+				}
+				#splash-logo mask path {
+					animation: splash-draw 0.3s 0.12s ease-out both;
+				}
+				#splash-logo mask .body {
+					animation-duration: 0.55s;
+					animation-delay: 0.25s;
+					animation-timing-function: cubic-bezier(0.45, 0, 0.2, 1);
+				}
+				#splash-logo mask .gill {
+					animation-delay: 0.65s;
+				}
+			}
+			@keyframes splash-in {
+				from {
+					opacity: 0;
+				}
+			}
+			@keyframes splash-draw {
+				from {
+					stroke-dashoffset: 1;
+				}
+			}
+		</style>
 		%sveltekit.head%
 	</head>
 	<body>
+		<div id="splash" aria-hidden="true">
+			<div id="splash-backdrop"></div>
+			<svg id="splash-logo" viewBox="105 105 814 814">
+				<!-- Lines along the middle of each part of the fish. Drawing them uncovers it. -->
+				<mask id="splash-mask" maskUnits="userSpaceOnUse" x="105" y="105" width="814" height="814">
+					<path pathLength="1" stroke-width="180" d="M350 512C320 440 260 410 180 410" />
+					<path pathLength="1" stroke-width="180" d="M350 512C320 584 260 614 180 614" />
+					<path
+						class="body"
+						pathLength="1"
+						stroke-width="84"
+						d="M330 535C420 415 502 378 574 378C680 378 752 440 830 540"
+					/>
+					<path
+						class="body"
+						pathLength="1"
+						stroke-width="84"
+						d="M330 489C420 609 502 646 574 646C680 646 752 584 830 484"
+					/>
+					<!-- Keeps the gill hidden until its own line is drawn. -->
+					<path
+						class="cover"
+						d="M624.88 410.09C597.92 452.85 595.1 492.64 595.1 512C595.1 531.36 597.92 571.15 624.88 613.91L673.19 595.13C648.17 560.55 645.87 527.08 645.87 512C645.87 496.92 648.17 463.45 673.19 428.87Z"
+					/>
+					<path
+						class="gill"
+						pathLength="1"
+						stroke-width="80"
+						d="M665 385C605 460 605 564 665 639"
+					/>
+				</mask>
+				<rect x="105" y="105" width="814" height="814" rx="180" fill="#a0e76d" />
+				<path
+					mask="url(#splash-mask)"
+					fill="#193600"
+					fill-rule="evenodd"
+					d="M197.45 384.01H210.45C265.78 384.01 321.44 415.47 346.31 473.31C416.52 389.75 498.17 352.51 574.89 352.51C687.5 352.51 774.47 430.1 821.76 496.56C824.9 500.97 826.62 506 826.62 512C826.62 518 824.9 523.03 821.76 527.44C774.47 593.9 687.5 671.49 574.89 671.49C498.17 671.49 416.52 634.25 346.31 550.69C321.44 608.53 265.78 639.99 210.45 639.99H197.45V593.04C197.45 580.76 201.69 539.74 241.26 512C201.69 484.26 197.45 443.24 197.45 430.96ZM380.09 512C437.02 441.56 506.43 403.32 573.67 403.32C591 403.32 608 405.2 624.88 410.09C597.92 452.85 595.1 492.64 595.1 512C595.1 531.36 597.92 571.15 624.88 613.91C608 618.8 591 620.68 573.67 620.68C506.43 620.68 437.02 582.44 380.09 512ZM645.87 512C645.87 496.92 648.17 463.45 673.19 428.87C713.32 451.09 744.25 479.92 770.05 512C744.25 544.08 713.32 572.91 673.19 595.13C648.17 560.55 645.87 527.08 645.87 512Z"
+				/>
+			</svg>
+		</div>
 		<div style="display: contents">%sveltekit.body%</div>
 	</body>
 </html>

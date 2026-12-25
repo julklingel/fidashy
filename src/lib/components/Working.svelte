@@ -11,6 +11,6 @@
 	<Progress
 		value={null}
 		aria-label="Working"
-		class="*:data-[slot=progress-indicator]:animate-working"
+		class="*:data-[slot=progress-indicator]:animate-working *:data-[slot=progress-indicator]:bg-primary-strong"
 	/>
 </div>
