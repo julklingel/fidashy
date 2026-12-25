@@ -96,6 +96,8 @@ export interface TypeOutcome {
 	/** Values that are kept, but not exactly, such as rounded numbers. */
 	changed: number;
 	changedExample: string | null;
+	/** Dates with a two-digit year, which are read as 1969 to 2068. */
+	shortYears: number;
 }
 
 // core/staging, analysis

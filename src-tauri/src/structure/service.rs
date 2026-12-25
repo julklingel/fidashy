@@ -3,7 +3,7 @@ use duckdb::Connection;
 use super::model::{Outcome, TypeChange, TypeCheck};
 use crate::core::AppState;
 use crate::core::columns::ColumnType;
-use crate::core::convert::{Format, changes, convert};
+use crate::core::convert::{Format, changes, convert, has_short_year};
 use crate::core::database::{self, TableColumn, quote};
 use crate::core::error::{AppError, AppResult};
 use crate::core::linked::{self, LinkedColumn, LinkedTable};
@@ -58,6 +58,7 @@ pub fn check_type(state: &AppState, change: &TypeChange) -> AppResult<TypeCheck>
         values += filled;
         total.lost += outcome.lost;
         total.changed += outcome.changed;
+        total.short_years += outcome.short_years;
         total.lost_example = total.lost_example.or(outcome.lost_example);
         total.changed_example = total.changed_example.or(outcome.changed_example);
     }
@@ -122,10 +123,13 @@ fn count(
     let converted = convert(column, kind, format);
     let lost = format!("{value} IS NOT NULL AND ({converted}) IS NULL");
     let changed = format!("({converted}) IS NOT NULL AND {}", changes(column, kind, format));
+    let short_year =
+        format!("({converted}) IS NOT NULL AND {}", has_short_year(column, kind, format));
     let sql = format!(
         "SELECT count({value}),
                 count(*) FILTER ({lost}), any_value(CAST({value} AS VARCHAR)) FILTER ({lost}),
-                count(*) FILTER ({changed}), any_value(CAST({value} AS VARCHAR)) FILTER ({changed})
+                count(*) FILTER ({changed}), any_value(CAST({value} AS VARCHAR)) FILTER ({changed}),
+                count(*) FILTER ({short_year})
          FROM main.{}",
         quote(table)
     );
@@ -136,6 +140,7 @@ fn count(
             lost_example: row.get(2)?,
             changed: row.get(3)?,
             changed_example: row.get(4)?,
+            short_years: row.get(5)?,
         };
         Ok((row.get(0)?, outcome))
     })?)
@@ -246,8 +251,32 @@ mod tests {
     }
 
     #[test]
-    fn short_years_and_odd_numbers_are_not_guessed() {
-        let (state, _dir) = setup(&["01.02.24", "nan"]);
+    fn reads_two_digit_years_and_says_so() {
+        for (value, format) in [
+            ("14.12.26", Format::DayMonthDots),
+            ("14.12.26 00:00", Format::DayMonthDots),
+            ("14/12/26", Format::DayMonthSlashes),
+            ("12/14/26", Format::MonthDaySlashes),
+        ] {
+            let (state, _dir) = setup(&[value]);
+            let check = check_type(&state, &to(ColumnType::Date, Format::Standard)).unwrap();
+            // The other orders do not fit, and neither does the year 14.
+            assert_eq!(check.outcomes.iter().filter(|o| o.lost == 0).count(), 1);
+            assert_eq!((check.outcomes[0].format, check.outcomes[0].short_years), (format, 1));
+            assert_eq!(change(&state, ColumnType::Date, format)[1], "2026-12-14");
+        }
+        let (state, _dir) = setup(&["01.02.68", "01.02.69", "01.02.2024"]);
+        let check = check_type(&state, &to(ColumnType::Date, Format::Standard)).unwrap();
+        assert_eq!((check.outcomes[0].lost, check.outcomes[0].short_years), (0, 2));
+        assert_eq!(
+            change(&state, ColumnType::Date, Format::DayMonthDots),
+            ["∅", "2068-02-01", "1969-02-01", "2024-02-01"]
+        );
+    }
+
+    #[test]
+    fn odd_years_and_numbers_are_not_guessed() {
+        let (state, _dir) = setup(&["01.02.924", "nan"]);
         assert!(check(&state, ColumnType::Timestamp).iter().all(|&(_, lost, _)| lost == 2));
         assert!(check(&state, ColumnType::Decimal).iter().all(|&(_, lost, _)| lost == 2));
     }
@@ -266,6 +295,7 @@ mod tests {
             ("1.234,5", ColumnType::Decimal, Format::DecimalComma),
             ("1234.5", ColumnType::Decimal, Format::Standard),
             ("31.12.2024 10:30", ColumnType::Timestamp, Format::DayMonthDots),
+            ("14.12.26", ColumnType::Date, Format::DayMonthDots),
             ("2024-12-31", ColumnType::Date, Format::Standard),
             ("7", ColumnType::Integer, Format::Standard),
         ];

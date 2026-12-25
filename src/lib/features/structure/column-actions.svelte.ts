@@ -51,7 +51,8 @@ export class ColumnActions {
 			const check = await structure.checkType({ table: table.name, column, type });
 			const best = check.outcomes[0]!;
 			this.format = best.format;
-			if (best.lost > 0 || best.changed > 0 || readable(check).length > 1) {
+			const isExact = best.lost === 0 && best.changed === 0 && best.shortYears === 0;
+			if (!isExact || readable(check).length > 1) {
 				this.changing = { table, column, type, check };
 				return;
 			}

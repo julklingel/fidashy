@@ -35,4 +35,6 @@ pub struct Outcome {
     /// Values that are kept, but not exactly, such as rounded numbers.
     pub changed: u64,
     pub changed_example: Option<String>,
+    /// Dates with a two-digit year, which are read as 1969 to 2068.
+    pub short_years: u64,
 }

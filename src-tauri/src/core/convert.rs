@@ -49,6 +49,9 @@ const COMMA_DECIMAL: &str = r"[+-]?(\d{1,3}(\.\d{3})+|\d+)(,\d+)?";
 /// Digits that a number would not give back: `+49…`, `00123`, and more than a decimal can hold.
 const LABEL: &str = r"^\s*(\+|-?0\d|-?\d{16,}\s*$)";
 
+/// A day, a month and two digits for the year, with or without a time.
+const SHORT_YEAR: &str = r"^\s*\d{1,2}[./]\d{1,2}[./]\d{2}(\s|$)";
+
 /// An expression for the column's values as `to`.
 ///
 /// With `Format::Standard` it only consists of casts and operators. That matters for expressions
@@ -116,14 +119,31 @@ fn number(text: &str, format: Format) -> String {
     format!("CASE WHEN {number} BETWEEN -{max:e} AND {max:e} THEN {number} END")
 }
 
+/// A condition for dates such as `31.12.24`, where the century is a guess.
+pub fn has_short_year(column: &TableColumn, to: ColumnType, format: Format) -> String {
+    if format.date_pattern().is_none() || !Format::all(column.kind, to).contains(&format) {
+        return "false".into();
+    }
+    format!("regexp_matches({}, {})", text(column), literal(SHORT_YEAR))
+}
+
 fn time(text: &str, format: Format) -> String {
-    let Some(date) = format.date_pattern() else {
-        return format!("TRY_CAST({text} AS TIMESTAMP)");
+    let time = match format.date_pattern() {
+        None => format!("TRY_CAST({text} AS TIMESTAMP)"),
+        Some(date) => {
+            // Two digits come first, because `%Y` would take `24` for the year 24. DuckDB reads
+            // them as 1969 to 2068.
+            let patterns = [date.replace("%Y", "%y"), date.to_string()]
+                .iter()
+                .flat_map(|date| {
+                    ["", " %H:%M", " %H:%M:%S", " %H:%M:%S.%f"]
+                        .map(|time| literal(&format!("{date}{time}")))
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("try_strptime(trim({text}), [{patterns}])")
+        }
     };
-    let patterns = ["", " %H:%M", " %H:%M:%S", " %H:%M:%S.%f"]
-        .map(|time| literal(&format!("{date}{time}")))
-        .join(", ");
-    let time = format!("try_strptime(trim({text}), [{patterns}])");
-    // `01.02.24` parses as the year 24, which is never what was meant.
-    format!("CASE WHEN year({time}) >= 1000 THEN {time} END")
+    // The cast reads `14/12/26` as a day in the year 14, which is never what was meant.
+    format!("CASE WHEN {time} >= TIMESTAMP '1000-01-01' THEN {time} END")
 }

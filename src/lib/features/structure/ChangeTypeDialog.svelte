@@ -70,6 +70,12 @@
 							{count(outcome.changed, 'value')} will not stay exactly the same, such as “{outcome.changedExample}”.
 						</li>
 					{/if}
+					{#if outcome.shortYears > 0}
+						<li>
+							{count(outcome.shortYears, 'date')} with a two-digit year: 00 to 68 become 2000 to 2068,
+							and 69 to 99 become 1969 to 1999.
+						</li>
+					{/if}
 				</ul>
 			{/if}
 		{/if}
