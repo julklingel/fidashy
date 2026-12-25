@@ -10,10 +10,13 @@
 		table: Table;
 		/** Opened and closed here. */
 		view: TableView;
+		/** Passed on to the grid. */
+		editable?: ReadonlySet<string>;
+		onedit?: (index: number, cell: HTMLElement) => void;
 	}
 
 	/** The rows of a table, with its filters above. */
-	let { table, view }: Props = $props();
+	let { table, view, editable, onedit }: Props = $props();
 
 	let grid = $state<DataGrid>();
 
@@ -26,7 +29,7 @@
 		if (await view.open(next)) grid?.scrollToTop();
 	}
 
-	async function filter(next: Filter[]): Promise<string | null> {
+	export async function filter(next: Filter[]): Promise<string | null> {
 		if (!(await view.open(view.sort, next))) {
 			// The filter form shows this error next to the value that caused it.
 			const { error } = view;
@@ -54,5 +57,5 @@
 		{view.filters.length > 0 ? 'No row fits these filters.' : 'This table has no rows.'}
 	</p>
 {:else}
-	<DataGrid bind:this={grid} {view} columns={table.columns} onsort={sort} />
+	<DataGrid bind:this={grid} {view} columns={table.columns} onsort={sort} {editable} {onedit} />
 {/if}

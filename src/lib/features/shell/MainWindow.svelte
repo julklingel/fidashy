@@ -6,8 +6,11 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.ts';
+	import { Ai, provideAi } from '#lib/features/ai/ai.svelte.ts';
+	import ModelDialog from '#lib/features/ai/ModelDialog.svelte';
 	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
-	import { announceChanges } from '#lib/features/catalog/changes.ts';
+	import { announceChanges, onReportedValues } from '#lib/features/catalog/changes.ts';
+	import { Categories, provideCategories } from '#lib/features/categorize/categories.svelte.ts';
 	import { ChartCache, provideChartCache } from '#lib/features/chart/chart-feed.svelte.ts';
 	import { Dashboards, provideDashboards } from '#lib/features/dashboard/dashboards.svelte.ts';
 	import { ImportSession, provideImportSession } from '#lib/features/import/session.svelte.ts';
@@ -21,13 +24,20 @@
 	void provideDashboards(new Dashboards()).refresh();
 
 	const catalog = useCatalog();
+	const categories = provideCategories(new Categories());
+	void provideAi(new Ai(() => catalog.valuesChanged())).refresh();
 	const session = provideImportSession(new ImportSession(catalog));
 	const loading = catalog.refresh();
 
 	onMount(() => void endSplash(loading));
+	onMount(() => onReportedValues((by) => catalog.valuesChanged(by)));
 
 	$effect(() => {
-		if (catalog.version > 0) void announceChanges();
+		if (catalog.version > 0) {
+			void announceChanges(catalog.changedBy);
+			// Renaming a table or deleting a column also affects its categories.
+			void categories.refresh();
+		}
 	});
 
 	/** Files can be dropped anywhere in the window. Only Tauri knows their real paths. */
@@ -60,4 +70,5 @@
 			</div>
 		{/if}
 	</main>
+	<ModelDialog />
 </Sidebar.Provider>

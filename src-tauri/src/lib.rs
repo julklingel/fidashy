@@ -1,6 +1,8 @@
+mod ai;
 mod analysis;
 mod browse;
 mod catalog;
+mod categorize;
 mod chart;
 mod core;
 mod dashboard;
@@ -14,6 +16,7 @@ use std::sync::Arc;
 
 use tauri::{Manager, WindowEvent};
 
+use crate::ai::Ai;
 use crate::browse::Views;
 use crate::core::error::AppResult;
 use crate::core::{AppState, database::Database, staging::Staging};
@@ -23,6 +26,10 @@ const MAIN_WINDOW: &str = "main";
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Before anything else, because the helper must not open a window or the database.
+    if ai::run_if_requested() {
+        return;
+    }
     tauri::Builder::default()
         // DuckDB allows one process per database file, so a second start shows the open window.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -35,6 +42,7 @@ pub fn run() {
         .setup(|app| {
             app.manage(open_state(app)?);
             app.manage(Views::default());
+            app.manage(open_ai(app)?);
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -68,6 +76,24 @@ pub fn run() {
             browse::controller::open_view,
             browse::controller::fetch_rows,
             browse::controller::close_view,
+            browse::controller::locate_row,
+            categorize::controller::list_categories,
+            categorize::controller::save_category_list,
+            categorize::controller::delete_category_list,
+            categorize::controller::use_category_list,
+            categorize::controller::suggest_categories,
+            categorize::controller::count_open_rows,
+            categorize::controller::categorize_rows,
+            categorize::controller::categorize_with_ai,
+            categorize::controller::clear_automatic_categories,
+            categorize::controller::assign_category,
+            categorize::controller::find_similar_rows,
+            categorize::controller::assign_similar_rows,
+            categorize::controller::remember_category,
+            ai::controller::ai_model_status,
+            ai::controller::download_ai_model,
+            ai::controller::remove_ai_model,
+            ai::controller::stop_ai,
             chart::controller::chart_data,
             filter::controller::check_filters,
             filter::controller::filter_choices,
@@ -91,6 +117,8 @@ pub fn run() {
 fn window_closed(window: &tauri::Window) {
     let app = window.app_handle();
     if window.label() == MAIN_WINDOW {
+        // The helper would only notice after its current answer that the app is gone.
+        app.state::<Ai>().stop();
         for other in app.webview_windows().values() {
             let _ = other.destroy();
         }
@@ -102,10 +130,11 @@ fn window_closed(window: &tauri::Window) {
     tauri::async_runtime::spawn_blocking(move || browse::close_all(&state, &views, &label));
 }
 
+fn open_ai(app: &tauri::App) -> AppResult<Ai> {
+    Ok(Ai::new(folder(app.path().app_local_data_dir())?.join("models")))
+}
+
 fn open_state(app: &tauri::App) -> AppResult<AppState> {
-    let folder = |path: tauri::Result<std::path::PathBuf>| {
-        path.map_err(|error| core::error::AppError::Internal(error.to_string()))
-    };
     let data = folder(app.path().app_local_data_dir())?;
     let cache = folder(app.path().app_cache_dir())?;
     std::fs::create_dir_all(&data)?;
@@ -113,4 +142,8 @@ fn open_state(app: &tauri::App) -> AppResult<AppState> {
         db: Arc::new(Database::open(&data.join(DATABASE_FILE))?),
         staging: Arc::new(Staging::open(&cache.join("staging"))?),
     })
+}
+
+fn folder(path: tauri::Result<std::path::PathBuf>) -> AppResult<std::path::PathBuf> {
+    path.map_err(|error| core::error::AppError::Internal(error.to_string()))
 }

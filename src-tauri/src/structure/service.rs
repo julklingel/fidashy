@@ -2,6 +2,7 @@ use duckdb::Connection;
 
 use super::model::{Outcome, TypeChange, TypeCheck};
 use crate::core::AppState;
+use crate::core::categories;
 use crate::core::columns::ColumnType;
 use crate::core::convert::{Format, changes, convert, has_short_year};
 use crate::core::database::{self, TableColumn, quote};
@@ -27,6 +28,7 @@ pub fn drop_column(state: &AppState, table: &str, column: &str) -> AppResult<()>
             quote(column)
         ))?;
         linked::sync(&transaction, table)?;
+        categories::sync(&transaction, table)?;
     }
     transaction.commit()?;
     Ok(())
@@ -74,6 +76,10 @@ pub fn change_type(state: &AppState, change: &TypeChange) -> AppResult<()> {
     } else {
         let mut column = stored_column(&transaction, &change.table, &change.column)?;
         let kind = change.kind.ok_or_else(|| AppError::invalid("Choose a type."))?;
+        let setup = categories::find(&transaction, &change.table)?;
+        if kind != ColumnType::Text && setup.is_some_and(|setup| setup.is_result(&change.column)) {
+            return Err(AppError::invalid("Categories are always text."));
+        }
         let table = format!("main.{}", quote(&change.table));
         let name = quote(&column.name);
         if change.format != Format::Standard {

@@ -2,6 +2,7 @@
 	import LayoutGridIcon from '@lucide/svelte/icons/layout-grid';
 	import MoonIcon from '@lucide/svelte/icons/moon';
 	import PlusIcon from '@lucide/svelte/icons/plus';
+	import TagsIcon from '@lucide/svelte/icons/tags';
 	import SunIcon from '@lucide/svelte/icons/sun';
 	import { mode, toggleMode } from 'mode-watcher';
 	import { resolve } from '$app/paths';
@@ -11,6 +12,7 @@
 	import * as Sidebar from '#lib/components/ui/sidebar/index.ts';
 	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
 	import TableIcon from '#lib/features/catalog/TableIcon.svelte';
+	import { useCategories } from '#lib/features/categorize/categories.svelte.ts';
 	import DashboardNav from '#lib/features/dashboard/DashboardNav.svelte';
 	import { useImportSession } from '#lib/features/import/session.svelte.ts';
 	import { formatCompact } from '#lib/format.ts';
@@ -18,8 +20,12 @@
 	import { SPLASH_TARGET } from './splash.ts';
 
 	const catalog = useCatalog();
+	const categories = useCategories();
 	const session = useImportSession();
 
+	const openList = $derived(
+		page.route.id === '/categories' ? page.url.searchParams.get('id') : null
+	);
 	const openTable = $derived(page.route.id === '/table' ? page.url.searchParams.get('name') : null);
 </script>
 
@@ -48,8 +54,8 @@
 				</Sidebar.Menu>
 			</Sidebar.GroupContent>
 		</Sidebar.Group>
-		{#if catalog.tables.length > 0}
-			<SidebarSection title="Tables" count={catalog.tables.length}>
+		{#if catalog.tables.length + categories.lists.length > 0}
+			<SidebarSection title="Tables" count={catalog.tables.length + categories.lists.length}>
 				{#each catalog.tables as table (table.name)}
 					<Sidebar.MenuItem>
 						<Sidebar.MenuButton isActive={openTable === table.name}>
@@ -63,6 +69,25 @@
 									<span class="truncate">{table.name}</span>
 									<span class="ml-auto text-xs text-muted-foreground tabular-nums">
 										{formatCompact(table.rowCount)}
+									</span>
+								</a>
+							{/snippet}
+						</Sidebar.MenuButton>
+					</Sidebar.MenuItem>
+				{/each}
+				{#each categories.lists as list (list.id)}
+					<Sidebar.MenuItem>
+						<Sidebar.MenuButton isActive={openList === list.id}>
+							{#snippet child({ props })}
+								<a
+									href="{resolve('/categories')}?id={list.id}"
+									title="Categories: {list.name}"
+									{...props}
+								>
+									<TagsIcon />
+									<span class="truncate">{list.name}</span>
+									<span class="ml-auto text-xs text-muted-foreground tabular-nums">
+										{list.categories.length}
 									</span>
 								</a>
 							{/snippet}

@@ -7,6 +7,8 @@ export class Catalog {
 	loaded = $state(false);
 	/** Counts how often the tables were read, which happens after every change of their content. */
 	version = $state(0);
+	/** The label of the window that made the last change, or `null` for this one. */
+	changedBy = $state<string | null>(null);
 	error = $state<string | null>(null);
 
 	get(name: string | null): Table | undefined {
@@ -21,8 +23,19 @@ export class Catalog {
 			this.error = messageOf(error);
 		} finally {
 			this.loaded = true;
+			this.changedBy = null;
 			this.version += 1;
 		}
+	}
+
+	/**
+	 * Call it after values changed, but neither the tables nor their rows. Charts and other windows
+	 * then read them again, while an open table can stay where it is.
+	 */
+	valuesChanged(by: string | null = null) {
+		this.tables = [...this.tables];
+		this.changedBy = by;
+		this.version += 1;
 	}
 
 	async rename(from: string, to: string) {

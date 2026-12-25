@@ -9,7 +9,7 @@
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
 	import { useDashboards } from './dashboards.svelte.ts';
-	import NameDialog from './NameDialog.svelte';
+	import NameDialog from '#lib/components/NameDialog.svelte';
 
 	interface Props {
 		dashboard: Dashboard;

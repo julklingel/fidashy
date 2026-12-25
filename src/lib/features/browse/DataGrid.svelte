@@ -12,9 +12,13 @@
 		view: TableView;
 		columns: Column[];
 		onsort: (sort: Sort | null) => void;
+		/** Columns whose cells are buttons. */
+		editable?: ReadonlySet<string>;
+		/** A click on the cell of an editable column. */
+		onedit?: (index: number, cell: HTMLElement) => void;
 	}
 
-	let { view, columns, onsort }: Props = $props();
+	let { view, columns, onsort, editable, onedit }: Props = $props();
 
 	const ROW_HEIGHT = 28;
 	const HEADER_HEIGHT = 34;
@@ -242,6 +246,16 @@
 						>
 							{#if !row}
 								<span class="inline-block h-2.5 w-2/3 rounded-sm bg-muted align-middle"></span>
+							{:else if editable?.has(column.name)}
+								<button
+									class="-mx-2 block h-full w-[calc(100%+1rem)] truncate px-2 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+									aria-label="{column.name} of row {index + 1}: {value ?? 'none'}"
+									onclick={(event) => onedit?.(index, event.currentTarget)}
+								>
+									{#if value === null}<span class="text-muted-foreground">
+											Choose…
+										</span>{:else}{value}{/if}
+								</button>
 							{:else if value === null}
 								<span class="text-muted-foreground/50">empty</span>
 							{:else}

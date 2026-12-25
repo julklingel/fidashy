@@ -8,7 +8,7 @@
 	import SidebarSection from '#lib/features/shell/SidebarSection.svelte';
 	import DashboardMenu from './DashboardMenu.svelte';
 	import { useDashboards } from './dashboards.svelte.ts';
-	import NameDialog from './NameDialog.svelte';
+	import NameDialog from '#lib/components/NameDialog.svelte';
 
 	/** The dashboards in the sidebar. */
 	const dashboards = useDashboards();

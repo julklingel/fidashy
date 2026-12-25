@@ -1,5 +1,13 @@
 import { SvelteMap } from 'svelte/reactivity';
-import { browse, messageOf, type Filter, type Row, type Sort, type Table } from '#lib/api/index.ts';
+import {
+	browse,
+	messageOf,
+	type Filter,
+	type Row,
+	type RowPlace,
+	type Sort,
+	type Table
+} from '#lib/api/index.ts';
 import { count, formatNumber } from '#lib/format.ts';
 import type { Range } from './virtual.ts';
 
@@ -65,6 +73,33 @@ export class TableView {
 		} finally {
 			if (request === this.#request) this.busy = false;
 		}
+	}
+
+	/** Reads the rows on screen again, in the same order, after their values changed. */
+	async reload() {
+		// Replacing the pages one by one keeps the old rows visible until then.
+		const viewId = this.#viewId;
+		if (!viewId) return;
+		const first = Math.floor(this.#visible.start / PAGE_SIZE);
+		const last = Math.floor(Math.max(0, this.#visible.end - 1) / PAGE_SIZE);
+		for (const page of this.#pages.keys()) {
+			if (page < first || page > last) this.#pages.delete(page);
+		}
+		for (let page = first; page <= last; page += 1) {
+			try {
+				const rows = await browse.fetchRows(viewId, page * PAGE_SIZE, PAGE_SIZE);
+				if (viewId !== this.#viewId) return;
+				this.#pages.set(page, rows);
+			} catch (error) {
+				if (viewId === this.#viewId) this.error = messageOf(error);
+				return;
+			}
+		}
+	}
+
+	/** Finds the stored row that is shown at a position. */
+	locate(index: number): Promise<RowPlace> {
+		return browse.locateRow(this.#viewId ?? '', index);
 	}
 
 	show(range: Range) {

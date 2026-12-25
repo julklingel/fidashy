@@ -1,11 +1,14 @@
 //! What a chart shows. This lives in core because dashboards store it, `chart` reads its data, and
 //! renaming a table has to update it.
 
+use std::collections::HashMap;
+
 use duckdb::Connection;
 use serde::{Deserialize, Serialize};
 
-use super::error::AppResult;
-use super::filters::Filter;
+use super::database::literal;
+use super::error::{AppError, AppResult};
+use super::filters::{Filter, Operator};
 
 /// Connects a chart with the columns of a table. Names are kept as they are in the table, so a
 /// chart finds its table again when it is deleted and imported anew.
@@ -72,6 +75,90 @@ pub fn table_renamed(connection: &Connection, from: &str, to: &str) -> AppResult
         "UPDATE dashboards.table_filters SET table_name = ? WHERE table_name = ?",
         [to, from],
     )?;
+    Ok(())
+}
+
+/// Keeps charts and filters connected to a column that got another name. Call it in the same
+/// transaction.
+pub fn column_renamed(connection: &Connection, table: &str, from: &str, to: &str) -> AppResult<()> {
+    for role in ["x_column", "y_column", "category_column"] {
+        connection.execute(
+            &format!("UPDATE dashboards.charts SET {role} = ? WHERE table_name = ? AND {role} = ?"),
+            [to, table, from],
+        )?;
+    }
+    change_filters(connection, table, |filter| {
+        let is_affected = filter.column == from;
+        if is_affected {
+            filter.column = to.to_string();
+        }
+        is_affected
+    })
+}
+
+/// Keeps filters working after values of a column got other names. `names` leads from the old names
+/// to the new ones. Call it in the transaction that changes the values.
+pub fn values_renamed(
+    connection: &Connection,
+    table: &str,
+    column: &str,
+    names: &HashMap<String, String>,
+) -> AppResult<()> {
+    change_filters(connection, table, |filter| {
+        let mut is_changed = false;
+        if filter.column == column
+            && matches!(filter.operator, Operator::Equals | Operator::NotEquals)
+        {
+            for value in &mut filter.values {
+                if let Some(name) = names.get(value) {
+                    value.clone_from(name);
+                    is_changed = true;
+                }
+            }
+        }
+        is_changed
+    })
+}
+
+/// Changes the saved filters of a table. `change` returns whether it did something.
+fn change_filters(
+    connection: &Connection,
+    table: &str,
+    change: impl Fn(&mut Filter) -> bool,
+) -> AppResult<()> {
+    for owner in ["charts", "table_filters"] {
+        let saved = connection
+            .prepare(&format!(
+                "SELECT DISTINCT filters FROM dashboards.{owner} WHERE table_name = ?"
+            ))?
+            .query_map([table], |row| row.get(0))?
+            .collect::<Result<Vec<String>, _>>()?;
+        // All changes are known before the first one is made, so that none is applied twice.
+        let mut changes = Vec::new();
+        for before in saved {
+            let Ok(mut filters) = serde_json::from_str::<Vec<Filter>>(&before) else { continue };
+            let mut is_changed = false;
+            for filter in &mut filters {
+                is_changed |= change(filter);
+            }
+            if is_changed {
+                let after = serde_json::to_string(&filters)
+                    .map_err(|error| AppError::Internal(error.to_string()))?;
+                changes.push(format!("({}, {})", literal(&before), literal(&after)));
+            }
+        }
+        if !changes.is_empty() {
+            connection.execute(
+                &format!(
+                    "UPDATE dashboards.{owner} SET filters = after
+                     FROM (VALUES {}) changes(before, after)
+                     WHERE table_name = ? AND filters = before",
+                    changes.join(", ")
+                ),
+                [table],
+            )?;
+        }
+    }
     Ok(())
 }
 
