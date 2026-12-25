@@ -1,25 +1,22 @@
-use duckdb::Connection;
+use std::collections::HashMap;
 
-use super::model::{Column, NewTable, SavedRows, Table};
+use duckdb::{Connection, params};
+
+use super::model::{Column, NewTable, Position, SavedRows, Table, TablePosition};
 use crate::core::AppState;
 use crate::core::charts;
 use crate::core::database::{self, parquet_source, quote};
 use crate::core::duplicates::RowIdentity;
-use crate::core::error::{AppError, AppResult};
+use crate::core::error::AppResult;
 use crate::core::frame::{self, column};
-
-const MAX_NAME_LENGTH: usize = 120;
+use crate::core::linked;
 
 pub fn list_tables(state: &AppState) -> AppResult<Vec<Table>> {
     let connection = state.db.reader()?;
-    let names = connection
-        .prepare(
-            "SELECT table_name FROM duckdb_tables()
-             WHERE database_name = current_database() AND schema_name = 'main'
-             ORDER BY lower(table_name)",
-        )?
-        .query_map([], |row| row.get(0))?
-        .collect::<Result<Vec<String>, _>>()?;
+    let mut names = database::stored_tables(&connection)?;
+    names.extend(linked::names(&connection)?);
+    names.sort_by_key(|name| name.to_lowercase());
+    let mut positions = positions(&connection)?;
     names
         .into_iter()
         .map(|name| {
@@ -27,7 +24,13 @@ pub fn list_tables(state: &AppState) -> AppResult<Vec<Table>> {
                 .into_iter()
                 .map(|column| Column { name: column.name, kind: column.kind })
                 .collect();
-            Ok(Table { row_count: database::row_count(&connection, &name)?, columns, name })
+            Ok(Table {
+                row_count: database::row_count(&connection, &name)?,
+                columns,
+                linked: linked::find(&connection, &name)?,
+                position: positions.remove(&name),
+                name,
+            })
         })
         .collect()
 }
@@ -35,7 +38,7 @@ pub fn list_tables(state: &AppState) -> AppResult<Vec<Table>> {
 pub fn create_table(state: &AppState, table: &NewTable) -> AppResult<SavedRows> {
     let dataset = state.staging.get(&table.dataset_id)?;
     let connection = state.db.writer();
-    let name = available_name(&connection, &table.name)?;
+    let name = database::available_name(&connection, &table.name)?;
     let distinct = state.staging.temp_file("parquet");
     let source = if table.only_new {
         let identity = RowIdentity::of(&dataset, table.compare.as_deref())?;
@@ -62,45 +65,77 @@ pub fn rename_table(state: &AppState, from: &str, to: &str) -> AppResult<()> {
     }
     // Changing only upper and lower case keeps the name “taken” by the table itself.
     let to = if from.to_lowercase() == to.trim().to_lowercase() {
-        valid_name(to)?
+        database::valid_name(to)?
     } else {
-        available_name(&connection, to)?
+        database::available_name(&connection, to)?
     };
     let transaction = connection.transaction()?;
+    ensure_exists(&transaction, from)?;
+    let kind = if linked::find(&transaction, from)?.is_some() { "VIEW" } else { "TABLE" };
     transaction.execute_batch(&format!(
-        "ALTER TABLE main.{} RENAME TO {}",
+        "ALTER {kind} main.{} RENAME TO {}",
         quote(from),
         quote(to)
     ))?;
+    linked::renamed(&transaction, from, to)?;
+    transaction.execute(
+        "UPDATE meta.table_positions SET table_name = ? WHERE table_name = ?",
+        [to, from],
+    )?;
     charts::table_renamed(&transaction, from, to)?;
     transaction.commit()?;
     Ok(())
 }
 
+/// Deletes a table. Linked tables lose the rows and columns that came from it.
 pub fn drop_table(state: &AppState, name: &str) -> AppResult<()> {
-    state.db.writer().execute_batch(&format!("DROP TABLE main.{}", quote(name)))?;
+    let mut connection = state.db.writer();
+    let transaction = connection.transaction()?;
+    ensure_exists(&transaction, name)?;
+    if linked::find(&transaction, name)?.is_some() {
+        linked::delete(&transaction, name)?;
+    } else {
+        transaction.execute_batch(&format!("DROP TABLE main.{}", quote(name)))?;
+        linked::sync(&transaction, name)?;
+    }
+    transaction.execute("DELETE FROM meta.table_positions WHERE table_name = ?", [name])?;
+    transaction.commit()?;
     Ok(())
 }
 
-fn valid_name(name: &str) -> AppResult<&str> {
-    let name = name.trim();
-    if name.is_empty() {
-        return Err(AppError::invalid("Enter a name for the table."));
+/// Remembers where tables are in the structure view.
+pub fn save_positions(state: &AppState, tables: &[TablePosition]) -> AppResult<()> {
+    let mut connection = state.db.writer();
+    let transaction = connection.transaction()?;
+    {
+        let mut statement = transaction.prepare(
+            "INSERT INTO meta.table_positions VALUES (?, ?, ?)
+             ON CONFLICT (table_name) DO UPDATE SET x = excluded.x, y = excluded.y",
+        )?;
+        for TablePosition { table, position } in tables {
+            statement.execute(params![table, position.x, position.y])?;
+        }
     }
-    if name.chars().count() > MAX_NAME_LENGTH {
-        return Err(AppError::invalid(format!(
-            "The name can have at most {MAX_NAME_LENGTH} characters."
-        )));
-    }
-    Ok(name)
+    transaction.commit()?;
+    Ok(())
 }
 
-fn available_name<'a>(connection: &Connection, name: &'a str) -> AppResult<&'a str> {
-    let name = valid_name(name)?;
-    if database::table_exists(connection, name)? {
-        return Err(AppError::invalid(format!("There is already a table named “{name}”.")));
-    }
-    Ok(name)
+/// Forgets all positions, so the interface arranges the tables itself.
+pub fn reset_positions(state: &AppState) -> AppResult<()> {
+    state.db.writer().execute_batch("DELETE FROM meta.table_positions")?;
+    Ok(())
+}
+
+/// DuckDB would also accept another case, but definitions refer to tables by their exact name.
+fn ensure_exists(connection: &Connection, name: &str) -> AppResult<()> {
+    database::table_columns(connection, name).map(drop)
+}
+
+fn positions(connection: &Connection) -> AppResult<HashMap<String, Position>> {
+    Ok(connection
+        .prepare("SELECT table_name, x, y FROM meta.table_positions")?
+        .query_map([], |row| Ok((row.get(0)?, Position { x: row.get(1)?, y: row.get(2)? })))?
+        .collect::<Result<_, _>>()?)
 }
 
 #[cfg(test)]
@@ -126,7 +161,13 @@ mod tests {
         assert_eq!(tables[0].columns[1].kind, ColumnType::Date);
 
         rename_table(&state, "it's \"odd\"", "Orders").unwrap();
+        let position = Position { x: 40.0, y: 8.5 };
+        for x in [0.0, position.x] {
+            let position = Position { x, ..position };
+            save_positions(&state, &[TablePosition { table: "Orders".into(), position }]).unwrap();
+        }
         rename_table(&state, "Orders", "orders").unwrap();
+        assert_eq!(list_tables(&state).unwrap()[0].position, Some(position));
         assert_eq!(
             testing::rows(&state, "SELECT id::VARCHAR, day::VARCHAR FROM orders"),
             [[Some("2".into()), Some("2024-01-31".into())], [Some("1".into()), None]]
@@ -134,6 +175,7 @@ mod tests {
 
         drop_table(&state, "orders").unwrap();
         assert!(list_tables(&state).unwrap().is_empty());
+        assert!(positions(&state.db.reader().unwrap()).unwrap().is_empty());
     }
 
     #[test]

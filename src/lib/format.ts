@@ -30,3 +30,8 @@ export function formatBytes(bytes: number): string {
 	}
 	return `${value >= 10 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
 }
+
+const list = new Intl.ListFormat('en', { type: 'conjunction' });
+
+/** “a”, “b” and “c” */
+export const quoted = (names: string[]) => list.format(names.map((name) => `“${name}”`));

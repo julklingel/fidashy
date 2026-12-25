@@ -10,6 +10,7 @@ use crate::core::database::{self, TableColumn, parquet_source, quote};
 use crate::core::duplicates::{self, DuplicateCheck, RowIdentity};
 use crate::core::error::{AppError, AppResult};
 use crate::core::frame::{self, column};
+use crate::core::linked;
 use crate::core::matching::{self, JoinCheck, Side};
 use crate::core::staging::Dataset;
 
@@ -36,14 +37,7 @@ pub fn match_tables(
 ) -> AppResult<Vec<TableMatch>> {
     let dataset = state.staging.get(dataset_id)?;
     let connection = state.db.reader()?;
-    let tables = connection
-        .prepare(
-            "SELECT table_name FROM duckdb_tables()
-             WHERE database_name = current_database() AND schema_name = 'main'
-             ORDER BY lower(table_name)",
-        )?
-        .query_map([], |row| row.get(0))?
-        .collect::<Result<Vec<String>, _>>()?;
+    let tables = database::stored_tables(&connection)?;
 
     let mut matches = tables
         .iter()
@@ -151,7 +145,8 @@ pub fn check(
 ) -> AppResult<JoinCheck> {
     let dataset = state.staging.get(dataset_id)?;
     let connection = state.db.reader()?;
-    let key = table_column(&database::table_columns(&connection, table)?, table_key)?;
+    let key =
+        database::find_column(&database::table_columns(&connection, table)?, table_key)?.clone();
     let kind = key.kind.common(dataset.column(dataset_key)?.kind);
     let snapshot = state.staging.temp_file("parquet");
     database::export(&connection, table, &[key], &snapshot)?;
@@ -246,6 +241,7 @@ pub fn append(state: &AppState, plan: &AppendPlan) -> AppResult<Outcome> {
         restored(incoming.iter().copied()),
         parquet_source(&aligned),
     ))?;
+    linked::sync(&transaction, table)?;
     transaction.commit()?;
 
     Ok(Outcome {
@@ -342,7 +338,7 @@ pub fn enrich(state: &AppState, plan: &EnrichPlan) -> AppResult<Outcome> {
     let mut connection = state.db.writer();
     let columns = database::table_columns(&connection, &plan.table)?;
     let before = database::row_count(&connection, &plan.table)?;
-    let table_key = table_column(&columns, &plan.table_key)?;
+    let table_key = database::find_column(&columns, &plan.table_key)?;
     let key_type = table_key.kind.common(dataset.column(&plan.dataset_key)?.kind);
 
     let mut targets = targets(&columns, &dataset, Some((&plan.table_key, &plan.dataset_key)));
@@ -439,6 +435,7 @@ pub fn enrich(state: &AppState, plan: &EnrichPlan) -> AppResult<Outcome> {
             "The result has fewer rows than the table. Nothing was changed.".into(),
         ));
     }
+    linked::sync(&transaction, &plan.table)?;
     transaction.commit()?;
 
     Ok(Outcome {
@@ -512,19 +509,12 @@ fn restored<'a>(targets: impl IntoIterator<Item = &'a Target>) -> String {
         .join(", ")
 }
 
-fn table_column(columns: &[TableColumn], name: &str) -> AppResult<TableColumn> {
-    columns
-        .iter()
-        .find(|column| column.name == name)
-        .cloned()
-        .ok_or_else(|| AppError::NotFound(format!("The table has no column “{name}”.")))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::analysis::analyze_file;
     use crate::catalog::{NewTable, create_table};
+    use crate::core::linked::{ColumnLink, LinkedColumn, LinkedTable};
     use crate::core::testing;
     use tempfile::TempDir;
 
@@ -742,5 +732,30 @@ mod tests {
         let (state, dir) = setup();
         let id = stage(&state, &dir, "id,name,city\n2,ben,\n3,cem,Paris\n4,dora,Rome\n");
         assert_eq!(match_tables(&state, &id, |_| ()).unwrap()[0].suggestion, Suggestion::Append);
+    }
+
+    #[test]
+    fn linked_tables_follow_their_source() {
+        let (state, dir) = setup();
+        let links = vec![ColumnLink { table: "people".into(), column: "id".into() }];
+        let definition = LinkedTable {
+            sources: vec!["people".into()],
+            columns: vec![LinkedColumn { name: "number".into(), kind: None, links }],
+        };
+        crate::link::create(&state, "linked", &definition).unwrap();
+        let content = || {
+            testing::rows(&state, "SELECT string_agg(number, ',') FROM linked").remove(0).remove(0)
+        };
+        let id = stage(&state, &dir, EXTRA);
+        enrich(&state, &EnrichPlan { add_unmatched: true, ..plan(&id) }).unwrap();
+        assert_eq!(content().unwrap(), "1,2,3,9");
+        // The id becomes text, which the linked column has to follow.
+        append(&state, &every(&stage(&state, &dir, "id\nx4\n"))).unwrap();
+        assert_eq!(content().unwrap(), "1,2,3,9,x4");
+
+        // Files are only added to tables that store rows.
+        let id = stage(&state, &dir, "number\n1\n");
+        let matches = match_tables(&state, &id, |_| ()).unwrap();
+        assert_eq!(matches.iter().map(|m| &*m.table).collect::<Vec<_>>(), ["people"]);
     }
 }

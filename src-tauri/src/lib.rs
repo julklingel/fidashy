@@ -5,7 +5,9 @@ mod chart;
 mod core;
 mod dashboard;
 mod enrich;
+mod link;
 mod merge;
+mod structure;
 
 use std::sync::Arc;
 
@@ -49,6 +51,13 @@ pub fn run() {
             catalog::controller::create_table,
             catalog::controller::rename_table,
             catalog::controller::drop_table,
+            catalog::controller::save_positions,
+            catalog::controller::reset_positions,
+            link::controller::create_linked_table,
+            link::controller::update_linked_table,
+            structure::controller::drop_column,
+            structure::controller::check_column_type,
+            structure::controller::change_column_type,
             browse::controller::open_view,
             browse::controller::fetch_rows,
             browse::controller::close_view,

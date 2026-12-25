@@ -12,6 +12,8 @@ use super::error::{AppError, AppResult};
 /// shared by all connections and never touches the user's database file.
 pub const SCRATCH: &str = "scratch";
 
+const MAX_NAME_LENGTH: usize = 120;
+
 #[derive(Debug, Clone)]
 pub struct TableColumn {
     pub name: String,
@@ -50,6 +52,7 @@ impl Database {
     pub fn open(path: &Path) -> AppResult<Self> {
         let root = Connection::open(path)?;
         root.execute_batch(&format!("ATTACH ':memory:' AS {SCRATCH}"))?;
+        root.execute_batch(include_str!("schema.sql"))?;
         root.execute_batch(include_str!("dashboards.sql"))?;
         let writer = root.try_clone()?;
         Ok(Self { root: Mutex::new(root), writer: Mutex::new(writer) })
@@ -82,15 +85,57 @@ pub fn parquet_source(path: &Path) -> String {
     format!("read_parquet({})", literal(&path.to_string_lossy()))
 }
 
-pub fn table_exists(connection: &Connection, table: &str) -> AppResult<bool> {
-    let count: i64 = connection.query_row(
-        "SELECT count(*) FROM duckdb_tables()
-         WHERE database_name = current_database() AND schema_name = 'main'
-           AND lower(table_name) = lower(?)",
+/// The tables that hold rows, which leaves out linked tables.
+pub fn stored_tables(connection: &Connection) -> AppResult<Vec<String>> {
+    Ok(connection
+        .prepare(
+            "SELECT table_name FROM duckdb_tables()
+             WHERE database_name = current_database() AND schema_name = 'main'
+             ORDER BY lower(table_name)",
+        )?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()?)
+}
+
+pub fn is_stored(connection: &Connection, table: &str) -> AppResult<bool> {
+    Ok(connection.query_row(
+        "SELECT count(*) > 0 FROM duckdb_tables()
+         WHERE database_name = current_database() AND schema_name = 'main' AND table_name = ?",
         [table],
         |row| row.get(0),
+    )?)
+}
+
+/// Checks a name that the user typed and removes spaces around it.
+pub fn valid_name(name: &str) -> AppResult<&str> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(AppError::invalid("Enter a name for the table."));
+    }
+    if name.chars().count() > MAX_NAME_LENGTH {
+        return Err(AppError::invalid(format!(
+            "The name can have at most {MAX_NAME_LENGTH} characters."
+        )));
+    }
+    Ok(name)
+}
+
+/// Like `valid_name`, but no table or view may have the name yet. DuckDB ignores case.
+pub fn available_name<'a>(connection: &Connection, name: &'a str) -> AppResult<&'a str> {
+    let name = valid_name(name)?;
+    let taken: bool = connection.query_row(
+        "SELECT count(*) > 0 FROM (
+             SELECT database_name, schema_name, table_name AS name FROM duckdb_tables()
+             UNION ALL SELECT database_name, schema_name, view_name FROM duckdb_views()
+         ) WHERE database_name = current_database() AND schema_name = 'main'
+             AND lower(name) = lower(?)",
+        [name],
+        |row| row.get(0),
     )?;
-    Ok(count > 0)
+    if taken {
+        return Err(AppError::invalid(format!("There is already a table named “{name}”.")));
+    }
+    Ok(name)
 }
 
 pub fn table_columns(connection: &Connection, table: &str) -> AppResult<Vec<TableColumn>> {

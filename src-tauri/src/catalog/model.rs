@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::core::columns::ColumnType;
+use crate::core::linked::LinkedTable;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -8,6 +9,24 @@ pub struct Table {
     pub name: String,
     pub row_count: u64,
     pub columns: Vec<Column>,
+    /// Where the columns come from, if this is a linked table.
+    pub linked: Option<LinkedTable>,
+    /// Missing until the user has arranged the structure view.
+    pub position: Option<Position>,
+}
+
+/// Distance from the top left corner of the structure view, in pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Position {
+    pub x: f64,
+    pub y: f64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TablePosition {
+    pub table: String,
+    #[serde(flatten)]
+    pub position: Position,
 }
 
 #[derive(Debug, Serialize)]

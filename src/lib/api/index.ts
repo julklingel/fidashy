@@ -9,6 +9,7 @@ import type {
 	EnrichPlan,
 	JoinCheck,
 	JoinStep,
+	LinkedTable,
 	MatchProgress,
 	MergePlan,
 	MergeSuggestion,
@@ -19,6 +20,9 @@ import type {
 	StepCheck,
 	Table,
 	TableMatch,
+	TablePosition,
+	TypeChange,
+	TypeCheck,
 	View
 } from './types.ts';
 
@@ -55,7 +59,23 @@ export const catalog = {
 	list: () => call<Table[]>('list_tables'),
 	create: (table: NewTable) => call<SavedRows>('create_table', { table }),
 	rename: (from: string, to: string) => call<void>('rename_table', { from, to }),
-	drop: (name: string) => call<void>('drop_table', { name })
+	drop: (name: string) => call<void>('drop_table', { name }),
+	savePositions: (tables: TablePosition[]) => call<void>('save_positions', { tables }),
+	resetPositions: () => call<void>('reset_positions')
+};
+
+export const link = {
+	/** Returns the name of the new table. */
+	create: (name: string, definition: LinkedTable) =>
+		call<string>('create_linked_table', { name, definition }),
+	update: (name: string, definition: LinkedTable) =>
+		call<void>('update_linked_table', { name, definition })
+};
+
+export const structure = {
+	dropColumn: (table: string, column: string) => call<void>('drop_column', { table, column }),
+	checkType: (change: TypeChange) => call<TypeCheck>('check_column_type', { change }),
+	changeType: (change: TypeChange) => call<void>('change_column_type', { change })
 };
 
 export const browse = {

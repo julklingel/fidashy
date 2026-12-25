@@ -1,5 +1,6 @@
 <script lang="ts">
 	import LayoutGridIcon from '@lucide/svelte/icons/layout-grid';
+	import Link2Icon from '@lucide/svelte/icons/link-2';
 	import MoonIcon from '@lucide/svelte/icons/moon';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import SunIcon from '@lucide/svelte/icons/sun';
@@ -14,6 +15,7 @@
 	import DashboardNav from '#lib/features/dashboard/DashboardNav.svelte';
 	import { useImportSession } from '#lib/features/import/session.svelte.ts';
 	import { formatCompact } from '#lib/format.ts';
+	import SidebarSection from './SidebarSection.svelte';
 	import { SPLASH_TARGET } from './splash.ts';
 
 	const catalog = useCatalog();
@@ -48,32 +50,27 @@
 			</Sidebar.GroupContent>
 		</Sidebar.Group>
 		{#if catalog.tables.length > 0}
-			<Sidebar.Group>
-				<Sidebar.GroupLabel>Tables</Sidebar.GroupLabel>
-				<Sidebar.GroupContent>
-					<Sidebar.Menu>
-						{#each catalog.tables as table (table.name)}
-							<Sidebar.MenuItem>
-								<Sidebar.MenuButton isActive={openTable === table.name}>
-									{#snippet child({ props })}
-										<a
-											href="{resolve('/table')}?name={encodeURIComponent(table.name)}"
-											title={table.name}
-											{...props}
-										>
-											<Table2Icon />
-											<span class="truncate">{table.name}</span>
-											<span class="ml-auto text-xs text-muted-foreground tabular-nums">
-												{formatCompact(table.rowCount)}
-											</span>
-										</a>
-									{/snippet}
-								</Sidebar.MenuButton>
-							</Sidebar.MenuItem>
-						{/each}
-					</Sidebar.Menu>
-				</Sidebar.GroupContent>
-			</Sidebar.Group>
+			<SidebarSection title="Tables" count={catalog.tables.length}>
+				{#each catalog.tables as table (table.name)}
+					<Sidebar.MenuItem>
+						<Sidebar.MenuButton isActive={openTable === table.name}>
+							{#snippet child({ props })}
+								<a
+									href="{resolve('/table')}?name={encodeURIComponent(table.name)}"
+									title={table.name}
+									{...props}
+								>
+									{#if table.linked}<Link2Icon />{:else}<Table2Icon />{/if}
+									<span class="truncate">{table.name}</span>
+									<span class="ml-auto text-xs text-muted-foreground tabular-nums">
+										{formatCompact(table.rowCount)}
+									</span>
+								</a>
+							{/snippet}
+						</Sidebar.MenuButton>
+					</Sidebar.MenuItem>
+				{/each}
+			</SidebarSection>
 		{/if}
 		<DashboardNav />
 	</Sidebar.Content>

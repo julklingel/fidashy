@@ -16,7 +16,19 @@ export interface Table {
 	name: string;
 	rowCount: number;
 	columns: Column[];
+	/** Where the columns come from, if this is a linked table. */
+	linked: LinkedTable | null;
+	/** Missing until the user has arranged the structure view. */
+	position: Position | null;
 }
+
+/** Distance from the top left corner of the structure view, in pixels. */
+export interface Position {
+	x: number;
+	y: number;
+}
+
+export type TablePosition = Position & { table: string };
 
 export interface NewTable {
 	datasetId: string;
@@ -30,6 +42,62 @@ export interface NewTable {
 export interface SavedRows {
 	rowsAdded: number;
 	rowsSkipped: number;
+}
+
+// core/linked, link
+
+/** Shows the rows of its source tables under common columns. */
+export interface LinkedTable {
+	/** The rows appear in this order. */
+	sources: string[];
+	columns: LinkedColumn[];
+}
+
+export interface LinkedColumn {
+	name: string;
+	/** Follows the source columns if missing. */
+	type: ColumnType | null;
+	/** At most one per source. Rows of other sources are empty in this column. */
+	links: ColumnLink[];
+}
+
+export interface ColumnLink {
+	table: string;
+	column: string;
+}
+
+// core/convert, structure
+
+/** How text is written that should become a number or a date. */
+export type Format =
+	'standard' | 'decimalComma' | 'dayMonthDots' | 'dayMonthSlashes' | 'monthDaySlashes';
+
+export interface TypeChange {
+	table: string;
+	column: string;
+	/** Missing if a linked column should follow its source columns. */
+	type: ColumnType | null;
+	format?: Format;
+}
+
+/** What a change of type would do to the values. */
+export interface TypeCheck {
+	/** Values that are not empty. */
+	values: number;
+	/** One entry for each way the values could be read, the best one first. */
+	outcomes: TypeOutcome[];
+}
+
+export interface TypeOutcome {
+	format: Format;
+	/** Values that do not fit the type and become empty. */
+	lost: number;
+	lostExample: string | null;
+	/** Values that are kept, but not exactly, such as rounded numbers. */
+	changed: number;
+	changedExample: string | null;
+	/** Dates with a two-digit year, which are read as 1969 to 2068. */
+	shortYears: number;
 }
 
 // core/staging, analysis
