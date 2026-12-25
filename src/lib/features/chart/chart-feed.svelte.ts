@@ -94,8 +94,10 @@ export class ChartFeed {
 	}
 
 	#receive(spec: ChartSpec, data: ChartData) {
+		this.error = null;
+		// The same data belongs to the same chart, which does not have to be drawn again.
+		if (this.data === data) return;
 		this.spec = spec;
 		this.data = data;
-		this.error = null;
 	}
 }

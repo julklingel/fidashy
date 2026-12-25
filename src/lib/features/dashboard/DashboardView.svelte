@@ -33,10 +33,17 @@
 
 	const hasTables = $derived(catalog.tables.length > 0);
 
-	function save(content: ChartContent) {
-		return editing === 'new' || editing === null
-			? board.add(content)
-			: board.update(editing.id, content);
+	async function save(content: ChartContent) {
+		if (editing === 'new' || editing === null) return board.add(content);
+		const chart = editing;
+		await board.update(chart.id, content);
+		// The selected point may no longer exist.
+		spotlight.release(chart);
+	}
+
+	function remove(chart: Chart) {
+		spotlight.release(chart);
+		return board.delete(chart.id);
 	}
 
 	/** Changes that show their result right away only have to report when they fail. */
@@ -110,12 +117,15 @@
 					{chart}
 					filters={board.filtersOf(chart.spec.table)}
 					focus={spotlight.on(chart)}
+					selected={spotlight.selected(chart)}
 					{drag}
 					{onmovekey}
 					onedit={() => (editing = chart)}
-					ondelete={() => attempt(board.delete(chart.id))}
+					ondelete={() => attempt(remove(chart))}
+					onselect={(rows) => spotlight.keep(chart, rows)}
+					onrelease={() => spotlight.release(chart)}
 					onhover={(rows) => spotlight.aim(chart, rows)}
-					onleave={() => spotlight.clear()}
+					onleave={() => spotlight.leave()}
 				/>
 			{/snippet}
 		</CardGrid>

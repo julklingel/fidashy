@@ -17,7 +17,10 @@ const chart = (id: string, table: string): Chart => ({
 		filters: []
 	}
 });
-const rows = (name: string) => ({ name, filters: [] });
+const rows = (name: string) => ({
+	name,
+	filters: [{ column: 'shop', operator: 'equals' as const, values: [name] }]
+});
 
 beforeEach(() => {
 	vi.useFakeTimers();
@@ -53,8 +56,39 @@ it('is on the other charts of the same table once the pointer rests', () => {
 	expect(spotlight.on(sibling)?.name).toBe('Rome');
 
 	spotlight.aim(source, rows('Oslo'));
-	spotlight.clear();
+	spotlight.leave();
 	expect(spotlight.on(sibling)).toBeNull();
 	vi.runAllTimers();
 	expect(spotlight.on(sibling)).toBeNull();
+});
+
+it('keeps what was clicked, and narrows it with the next click', () => {
+	const spotlight = new Spotlight();
+	const [first, second, third] = [chart('1', 'orders'), chart('2', 'orders'), chart('3', 'orders')];
+	const [other, otherSibling] = [chart('4', 'shops'), chart('5', 'shops')];
+	const names = () => [first, second, third].map((chart) => spotlight.on(chart)?.name);
+
+	spotlight.keep(first, rows('Rome'));
+	spotlight.leave();
+	expect(names()).toEqual([undefined, 'Rome', 'Rome']);
+	// A selected chart has no preview.
+	spotlight.aim(first, rows('Oslo'));
+	vi.runAllTimers();
+	expect(names()).toEqual([undefined, 'Rome', 'Rome']);
+
+	spotlight.aim(second, rows('EUR'));
+	vi.runAllTimers();
+	expect(names()).toEqual([undefined, 'Rome', 'Rome, EUR']);
+	spotlight.keep(second, rows('EUR'));
+	spotlight.keep(other, rows('Bern'));
+	expect(names()).toEqual([undefined, 'Rome', 'Rome, EUR']);
+	expect(spotlight.on(third)?.filters).toEqual([...rows('Rome').filters, ...rows('EUR').filters]);
+
+	spotlight.release(second);
+	expect(names()).toEqual([undefined, 'Rome', 'Rome']);
+	spotlight.keep(second, rows('EUR'));
+	spotlight.release(first);
+	expect(names()).toEqual([undefined, undefined, undefined]);
+	expect(spotlight.selected(second)).toBeNull();
+	expect(spotlight.on(otherSibling)?.name).toBe('Bern');
 });

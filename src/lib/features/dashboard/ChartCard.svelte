@@ -14,13 +14,16 @@
 	import ChartView from '#lib/features/chart/ChartView.svelte';
 	import { describeSpec, withFilters } from '#lib/features/chart/spec.ts';
 	import { describeFilter } from '#lib/features/filter/operators.ts';
+	import { cn } from '#lib/utils.ts';
 
 	interface Props {
 		chart: Chart;
 		/** Filters of the dashboard, in addition to those of the chart. */
 		filters: Filter[];
-		/** Rows behind a point of another chart, to show only those. */
+		/** Rows behind points of other charts, to show only those. */
 		focus: PointRows | null;
+		/** The point of this chart that limits the others. */
+		selected: PointRows | null;
 		/** Makes the header the handle for dragging. */
 		drag: Attachment<HTMLElement>;
 		onmovekey: (event: KeyboardEvent) => void;
@@ -29,10 +32,26 @@
 		/** The pointer is on another point, or on none. */
 		onhover: (rows: PointRows | null) => void;
 		onleave: () => void;
+		/** A point was clicked. */
+		onselect: (rows: PointRows) => void;
+		/** The chart was clicked again. */
+		onrelease: () => void;
 	}
 
-	let { chart, filters, focus, drag, onmovekey, onedit, ondelete, onhover, onleave }: Props =
-		$props();
+	let {
+		chart,
+		filters,
+		focus,
+		selected,
+		drag,
+		onmovekey,
+		onedit,
+		ondelete,
+		onhover,
+		onleave,
+		onselect,
+		onrelease
+	}: Props = $props();
 
 	const id = $props.id();
 	const catalog = useCatalog();
@@ -48,10 +67,26 @@
 		].join(', ')
 	);
 
+	const description = $derived(
+		selected ? `Filters by “${selected.name}” (click the chart to undo) · ${source}` : source
+	);
+
 	function showRows(rows: PointRows) {
 		openRowsWindow({ ...rows, table: chart.spec.table }).catch((error) =>
 			toast.error(messageOf(error))
 		);
+	}
+
+	/** Whether the main button went down on the chart, and did not open its menu. */
+	let pressed = false;
+
+	/** Decides about a click before the chart gets it. */
+	function click(event: MouseEvent) {
+		// Some systems also report a click at the end of a right click.
+		if (pressed && !selected) return;
+		event.stopPropagation();
+		// Anywhere in a selected chart, a click undoes the selection.
+		if (pressed) onrelease();
 	}
 
 	let visible = $state(false);
@@ -67,7 +102,12 @@
 	};
 </script>
 
-<Card.Root size="sm" class="size-full" onpointerleave={onleave} {@attach watchVisibility}>
+<Card.Root
+	size="sm"
+	class={cn('size-full', selected && 'ring-2 ring-primary')}
+	onpointerleave={onleave}
+	{@attach watchVisibility}
+>
 	<Card.Header class="cursor-grab touch-none active:cursor-grabbing" {@attach drag}>
 		<!-- The arrow keys do what dragging does. -->
 		<Card.Title class="truncate">
@@ -84,7 +124,7 @@
 				Arrow keys move the chart. With Shift they change its size.
 			</span>
 		</Card.Title>
-		<Card.Description class="truncate" title={source}>{source}</Card.Description>
+		<Card.Description class="truncate" title={description}>{description}</Card.Description>
 		<Card.Action>
 			<DropdownMenu.Root>
 				<DropdownMenu.Trigger
@@ -109,7 +149,19 @@
 			</DropdownMenu.Root>
 		</Card.Action>
 	</Card.Header>
-	<Card.Content class="min-h-0 flex-1">
-		<ChartView {spec} {visible} focus={focus?.filters} ondrill={showRows} {onhover} />
+	<Card.Content
+		class={cn('min-h-0 flex-1', selected && 'cursor-pointer')}
+		onmousedowncapture={({ button }) => (pressed = button === 0)}
+		oncontextmenucapture={() => (pressed = false)}
+		onclickcapture={click}
+	>
+		<ChartView
+			{spec}
+			{visible}
+			focus={focus?.filters}
+			ondrill={showRows}
+			onpick={onselect}
+			{onhover}
+		/>
 	</Card.Content>
 </Card.Root>

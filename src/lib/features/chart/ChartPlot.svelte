@@ -3,6 +3,7 @@
 	import { onDestroy } from 'svelte';
 	import type { ChartData, ChartSpec } from '#lib/api/index.ts';
 	import * as Chart from '#lib/components/ui/chart/index.ts';
+	import { cn } from '#lib/utils.ts';
 	import BarPlot from './BarPlot.svelte';
 	import { describePoint, pointRows, type PointRef, type PointRows } from './drill.ts';
 	import LinePlot from './LinePlot.svelte';
@@ -10,24 +11,26 @@
 	import { arrangeLike, pieLegend, toPlot } from './plot.ts';
 	import PlotLegend from './PlotLegend.svelte';
 	import PointMenu from './PointMenu.svelte';
-	import { describeSpec, describeValue, isAdditive } from './spec.ts';
+	import { describeSpec, describeValue, isAdditive, withFilters } from './spec.ts';
 
 	interface Props {
 		spec: ChartSpec;
 		data: ChartData;
 		/** The chart with all of its rows, if `data` has only some of them. */
 		base?: ChartData;
-		/** Offers to show the rows behind a point. */
+		/** Offers to show the rows with these filters, which include those of the chart. */
 		ondrill?: (rows: PointRows) => void;
+		/** A click on a point. */
+		onpick?: (rows: PointRows) => void;
 		/** The pointer is on another point, or on none. */
 		onhover?: (rows: PointRows | null) => void;
 	}
 
-	let { spec, data: unordered, base = unordered, ondrill, onhover }: Props = $props();
+	let { spec, data: unordered, base = unordered, ondrill, onpick, onhover }: Props = $props();
 
 	let drawing = $state<{ pointAt: (event: MouseEvent) => PointRef | null }>();
 	let chart = $state<ChartState>();
-	let hovered: PointRef | null = null;
+	let hovered = $state.raw<PointRef | null>(null);
 
 	const data = $derived(arrangeLike(unordered, base));
 	const plot = $derived(toPlot(data, describeValue(spec), base));
@@ -54,20 +57,31 @@
 		onhover?.(point && pointRows(spec, data, point));
 	}
 
+	function pick(event: MouseEvent) {
+		const point = locate(event);
+		if (point) onpick?.(pointRows(spec, data, point));
+	}
+
+	function drill(point: PointRef) {
+		const { name, filters } = pointRows(spec, data, point);
+		ondrill?.({ name, filters: withFilters(spec, filters).filters });
+	}
+
 	onDestroy(() => hover(null));
 </script>
 
 <div
-	class="flex size-full min-h-0 flex-col gap-2"
+	class={cn('flex size-full min-h-0 flex-col gap-2', onpick && hovered && 'cursor-pointer')}
 	role="presentation"
 	onpointermove={onhover && ((event) => hover(locate(event)))}
 	onpointerleave={() => hover(null)}
+	onclick={onpick && pick}
 >
 	{#if ondrill}
 		<PointMenu
 			locate={locateForMenu}
 			describe={(point) => describePoint(data, point)}
-			onpick={(point) => ondrill(pointRows(spec, data, point))}
+			onpick={drill}
 		>
 			{@render drawn()}
 		</PointMenu>

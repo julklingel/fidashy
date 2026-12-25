@@ -106,6 +106,8 @@ source appear at once and nothing has to be copied.
   point to the other charts of the same table. `ChartView` reads those rows with a second `ChartFeed`,
   so the whole chart is still there afterwards. A feed reads one chart at a time and skips requests
   that are out of date. `arrangeLike` keeps names and colors in place.
+- A click keeps the point selected. `Spotlight` has the selections in the order of the clicks, and each
+  one narrows the rows of those before it. They are not stored in the database.
 - `features/chart` draws a chart and has its form. `features/dashboard` only arranges cards, and
   `grid.ts` has the rules for that without any interface code.
 

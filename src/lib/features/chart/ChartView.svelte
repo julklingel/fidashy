@@ -13,16 +13,18 @@
 		spec: ChartSpec;
 		/** Charts that nobody sees do not have to read their data. */
 		visible?: boolean;
-		/** Shows only these rows for a moment. */
+		/** Shows only these rows, until they are no longer in focus. */
 		focus?: Filter[] | null;
-		/** Offers to show the rows behind a point. */
+		/** Offers to show the rows with these filters, which include those of the chart. */
 		ondrill?: (rows: PointRows) => void;
+		/** A click on a point. */
+		onpick?: (rows: PointRows) => void;
 		/** The pointer is on another point, or on none. */
 		onhover?: (rows: PointRows | null) => void;
 	}
 
 	/** A chart that follows its table. */
-	let { spec, visible = true, focus = null, ondrill, onhover }: Props = $props();
+	let { spec, visible = true, focus = null, ondrill, onpick, onhover }: Props = $props();
 
 	const catalog = useCatalog();
 	const cache = useChartCache();
@@ -68,6 +70,7 @@
 			data={feed.data}
 			base={whole.data ?? undefined}
 			{ondrill}
+			{onpick}
 			{onhover}
 		/>
 	{/if}

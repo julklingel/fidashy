@@ -56,19 +56,6 @@ describe('pointFilters', () => {
 			filter('shop', 'notEquals', 'Rome')
 		]);
 	});
-
-	it('keeps the filters of the chart', () => {
-		const filters = [filter('price', 'greaterThan', '5'), filter('shop', 'equals', 'Rome', 'Oslo')];
-		const shops = data([{ x: value('Rome') }]);
-		expect(pointFilters({ ...spec, filters }, shops, { point: 0, series: null })).toEqual([
-			...filters,
-			filter('shop', 'equals', 'Rome')
-		]);
-		const same = [filter('shop', 'equals', 'Rome')];
-		expect(pointFilters({ ...spec, filters: same }, shops, { point: 0, series: null })).toEqual(
-			same
-		);
-	});
 });
 
 it('names a point', () => {

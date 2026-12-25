@@ -79,9 +79,12 @@ export function suggestSpec(table: ChartTable, kind: ChartKind): ChartSpec {
 
 /** Adds filters from outside the chart, such as those of its dashboard, unless it has them already. */
 export function withFilters(spec: ChartSpec, filters: Filter[]): ChartSpec {
-	const known = new Set(spec.filters.map((filter) => describeFilter(filter, [])));
-	const added = filters.filter((filter) => !known.has(describeFilter(filter, [])));
-	return added.length > 0 ? { ...spec, filters: [...spec.filters, ...added] } : spec;
+	const known = new Map(spec.filters.map((filter) => [describeFilter(filter, []), filter]));
+	for (const filter of filters) {
+		const key = describeFilter(filter, []);
+		if (!known.has(key)) known.set(key, filter);
+	}
+	return known.size > spec.filters.length ? { ...spec, filters: [...known.values()] } : spec;
 }
 
 /** Removes choices that do not apply to the kind of chart or to its columns. */

@@ -1,8 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import type { ChartData, ChartSpec } from '#lib/api/index.ts';
+import type { ChartData, ChartSpec, Filter } from '#lib/api/index.ts';
 import { formatLabel, formatValue, omissions } from './labels.ts';
 import { arrangeLike, pieLegend, toPlot } from './plot.ts';
-import { describeSpec, normalizeSpec, problems, suggestSpec, type ChartTable } from './spec.ts';
+import {
+	describeSpec,
+	normalizeSpec,
+	problems,
+	suggestSpec,
+	withFilters,
+	type ChartTable
+} from './spec.ts';
 
 const orders: ChartTable = {
 	name: 'orders',
@@ -37,6 +44,16 @@ describe('spec', () => {
 		expect(suggestSpec(orders, 'line')).toMatchObject({ x: 'day', y: 'price' });
 		const ids = { ...orders, columns: orders.columns.slice(0, 1) };
 		expect(suggestSpec(ids, 'pie')).toMatchObject({ x: 'order_id', y: null, aggregate: 'count' });
+	});
+
+	it('adds filters only once', () => {
+		const is = (value: string): Filter => ({ column: 'shop', operator: 'equals', values: [value] });
+		const spec = { ...suggestSpec(orders, 'bar'), filters: [is('Rome')] };
+		expect(withFilters(spec, [is('Rome')])).toBe(spec);
+		expect(withFilters(spec, [is('Oslo'), is('Rome'), is('Oslo')]).filters).toEqual([
+			is('Rome'),
+			is('Oslo')
+		]);
 	});
 
 	it('drops choices that do not apply', () => {
