@@ -36,6 +36,19 @@
 	--sidebar-accent-foreground: var(--foreground);
 	--sidebar-border: var(--border);
 	--sidebar-ring: var(--ring);
+	/*
+	 * Colors of the charts. The order matters: people with color blindness can tell neighbors
+	 * apart, on both backgrounds. Check it again when you change a color or the order.
+	 */
+	--chart-1: #008a17;
+	--chart-2: #257de0;
+	--chart-3: #f47230;
+	--chart-4: #00b894;
+	--chart-5: #f2a600;
+	--chart-6: #ee7fac;
+	--chart-7: #6a4ce2;
+	/* Everything that did not get a color of its own. */
+	--chart-other: #a3a8a0;
 }
 
 .dark {
@@ -57,6 +70,14 @@
 	--ring: oklch(0.65 0.13 143);
 	--sidebar: oklch(0.16 0.008 165);
 	--sidebar-accent: oklch(0.25 0.012 165);
+	--chart-1: #0aac23;
+	--chart-2: #338ced;
+	--chart-3: #e76624;
+	--chart-4: #00a888;
+	--chart-5: #d28e05;
+	--chart-6: #e24d8b;
+	--chart-7: #9887ef;
+	--chart-other: #6f756c;
 }
 
 @theme inline {
@@ -86,6 +107,14 @@
 	--color-border: var(--border);
 	--color-input: var(--input);
 	--color-ring: var(--ring);
+	--color-chart-1: var(--chart-1);
+	--color-chart-2: var(--chart-2);
+	--color-chart-3: var(--chart-3);
+	--color-chart-4: var(--chart-4);
+	--color-chart-5: var(--chart-5);
+	--color-chart-6: var(--chart-6);
+	--color-chart-7: var(--chart-7);
+	--color-chart-other: var(--chart-other);
 	--color-sidebar: var(--sidebar);
 	--color-sidebar-foreground: var(--sidebar-foreground);
 	--color-sidebar-primary: var(--sidebar-primary);
@@ -124,12 +153,15 @@
 
 	/* An app window is not a document: only data and inputs can be selected. */
 	body {
+		/* WebKit, which draws the window on macOS and Linux, only knows the prefixed name. */
+		-webkit-user-select: none;
 		user-select: none;
 		cursor: default;
 	}
 
 	[data-selectable],
 	input {
+		-webkit-user-select: text;
 		user-select: text;
 	}
 }
