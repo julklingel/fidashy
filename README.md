@@ -102,8 +102,9 @@ source appear at once and nothing has to be copied.
   every chart with that table (`withFilters`), so the backend treats them like those of the chart.
 - Charts load when they scroll into view. `ChartCache` keeps their data until the catalog is refreshed,
   so every change to the database has to call `catalog.refresh()`. Open charts then update.
-- A right click on a point opens its rows in a window of their own (`routes/rows`). Categories can be
-  changed there, also in the sources of a linked table. The window reports that to the main window,
+- A right click on a point opens its rows in a window of their own (`routes/rows`).
+  `features/chart/drill.ts` turns the point into filters, so the window is a filtered table. Categories
+  can be changed there, also in the sources of a linked table. The window reports that to the main window,
   which tells all others about every change (`catalog/changes.ts`). Changed rows stay in place, even if
   they no longer fit the filters.
 - While the pointer rests on a point, `Spotlight` in `features/dashboard` passes the filters of that
