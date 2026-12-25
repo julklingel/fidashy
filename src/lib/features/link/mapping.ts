@@ -23,10 +23,10 @@ export const emptyMapping = () => create('');
 
 const isFilled = (mapping: Mapping) => Object.keys(mapping.sources).length > 0;
 
-/** Adds the columns of a table: to mappings with the same name, or as new ones. */
+/** Adds the unused columns of a table: to mappings with the same name, or as new ones. */
 export function addSource(mappings: Mapping[], table: Table): Mapping[] {
 	const result = mappings.map((mapping) => ({ ...mapping, sources: { ...mapping.sources } }));
-	for (const { name } of table.columns) {
+	for (const name of unused(mappings, table)) {
 		const same = (other: string) => normalize(other) === normalize(name);
 		const match = result.find(
 			({ name: own, sources }) =>
@@ -50,19 +50,26 @@ export function removeSource(mappings: Mapping[], table: string): Mapping[] {
 
 /**
  * Fills a mapping with another column, or with none if `column` is empty. A column that was used
- * in another mapping moves, and that one disappears if nothing else fills it.
+ * in another mapping moves, and that one disappears if nothing else fills it. A mapping without a
+ * name takes the one of the column.
  */
 export function assign(mappings: Mapping[], id: string, table: string, column: string): Mapping[] {
 	return mappings.flatMap((mapping) => {
 		const { [table]: current, ...others } = mapping.sources;
 		if (mapping.id === id) {
-			return { ...mapping, sources: column ? { ...others, [table]: column } : others };
+			if (!column) return { ...mapping, sources: others };
+			const name = mapping.name.trim() ? mapping.name : freeName(mappings, column);
+			return { ...mapping, name, sources: { ...others, [table]: column } };
 		}
 		if (!column || current !== column) return mapping;
 		const rest = { ...mapping, sources: others };
 		return isFilled(rest) ? rest : [];
 	});
 }
+
+/** Drops rows that were added but never filled in. */
+export const withoutBlank = (mappings: Mapping[]) =>
+	mappings.filter((mapping) => mapping.name.trim() !== '' || isFilled(mapping));
 
 /** Columns of a table that no mapping uses. */
 export function unused(mappings: Mapping[], table: Table): string[] {

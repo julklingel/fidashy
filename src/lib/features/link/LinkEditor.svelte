@@ -1,5 +1,7 @@
 <script lang="ts">
+	import EraserIcon from '@lucide/svelte/icons/eraser';
 	import PlusIcon from '@lucide/svelte/icons/plus';
+	import SparklesIcon from '@lucide/svelte/icons/sparkles';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { toast } from 'svelte-sonner';
 	import { goto } from '$app/navigation';
@@ -85,7 +87,18 @@
 		{#if editor.tables.length > 0}
 			<section class="grid justify-items-start gap-3" aria-labelledby="{id}-columns">
 				<div class="grid gap-1">
-					<h2 id="{id}-columns" class="font-medium">Columns</h2>
+					<div class="flex items-center gap-3">
+						<h2 id="{id}-columns" class="font-medium">Columns</h2>
+						{#if editor.suggesting}
+							<Button variant="outline" size="sm" onclick={() => editor.clear()}>
+								<EraserIcon data-icon="inline-start" /> Clear all
+							</Button>
+						{:else}
+							<Button variant="outline" size="sm" onclick={() => editor.suggest()}>
+								<SparklesIcon data-icon="inline-start" /> Suggest columns
+							</Button>
+						{/if}
+					</div>
 					<p class="text-xs text-muted-foreground">
 						Choose which source columns belong together, such as cost and price, and name the
 						result.

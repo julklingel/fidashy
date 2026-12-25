@@ -3,11 +3,13 @@ import type { Table } from '#lib/api/index.ts';
 import {
 	addSource,
 	assign,
+	emptyMapping,
 	fromDefinition,
 	problemOf,
 	removeSource,
 	toDefinition,
 	unused,
+	withoutBlank,
 	type Mapping
 } from './mapping.ts';
 
@@ -47,6 +49,21 @@ describe('mapping columns', () => {
 		expect(show(removeSource(merged, 'south'))).toEqual([
 			['Item ID', { north: 'Item ID' }],
 			['cost', { north: 'cost' }]
+		]);
+	});
+
+	it('can be built from scratch and completed later', () => {
+		const first = emptyMapping();
+		const named = assign([first], first.id, 'south', 'price');
+		expect(show(named)).toEqual([['price', { south: 'price' }]]);
+		const filled = assign(named, first.id, 'north', 'cost');
+		expect(show(filled)).toEqual([['price', { south: 'price', north: 'cost' }]]);
+		// Columns that are in use already are not suggested again.
+		const all = [north, south].reduce(addSource, withoutBlank([...filled, emptyMapping()]));
+		expect(show(all)).toEqual([
+			['price', { south: 'price', north: 'cost' }],
+			['Item ID', { north: 'Item ID', south: 'item_id' }],
+			['bonus', { south: 'bonus' }]
 		]);
 	});
 

@@ -9,6 +9,7 @@ import {
 	problemOf,
 	removeSource,
 	toDefinition,
+	withoutBlank,
 	type Mapping
 } from './mapping.ts';
 
@@ -18,6 +19,8 @@ export class LinkEditor {
 	/** Names of the source tables, in the order of their rows. */
 	sources = $state.raw<string[]>([]);
 	mappings = $state.raw<Mapping[]>([]);
+	/** Whether new source tables bring their columns along. */
+	suggesting = $state(true);
 	saving = $state(false);
 	error = $state<string | null>(null);
 
@@ -44,8 +47,20 @@ export class LinkEditor {
 			this.mappings = removeSource(this.mappings, table.name);
 		} else {
 			this.sources = [...this.sources, table.name];
-			this.mappings = addSource(this.mappings, table);
+			if (this.suggesting) this.mappings = addSource(this.mappings, table);
 		}
+	}
+
+	/** Starts over with one empty column, and leaves the rest to the user. */
+	clear() {
+		this.suggesting = false;
+		this.mappings = [emptyMapping()];
+	}
+
+	/** Adds all columns that are not used yet. */
+	suggest() {
+		this.suggesting = true;
+		this.mappings = this.tables.reduce(addSource, withoutBlank(this.mappings));
 	}
 
 	assign(mapping: Mapping, table: string, column: string) {
