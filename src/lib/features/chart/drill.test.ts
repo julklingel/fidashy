@@ -19,7 +19,9 @@ const spec: ChartSpec = {
 	aggregate: 'count',
 	y: null,
 	category: null,
-	filters: []
+	filters: [],
+	columns: [],
+	summaries: []
 };
 
 const data = (points: Partial<ChartData['points'][0]>[], series = [value(null)]): ChartData => ({

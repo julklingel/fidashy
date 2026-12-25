@@ -7,8 +7,6 @@
 
 	let { plot, chart = $bindable() }: { plot: Plot; chart?: ChartState } = $props();
 
-	const names = $derived(new Map(plot.rows.map((row) => [row.key, row.label])));
-
 	export function pointAt(event: MouseEvent): PointRef | null {
 		const hit = underPointer(chart, event);
 		return hit && { point: Number(hit.row.key), series: null };
@@ -26,6 +24,6 @@
 	props={{ pie: { sort: null }, arc: { stroke: 'var(--card)', strokeWidth: 2 } }}
 >
 	{#snippet tooltip()}
-		<PlotTooltip {names} />
+		<PlotTooltip round />
 	{/snippet}
 </PieChart>

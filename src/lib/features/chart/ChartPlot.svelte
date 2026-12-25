@@ -4,13 +4,15 @@
 	import type { ChartData, ChartSpec } from '#lib/api/index.ts';
 	import * as Chart from '#lib/components/ui/chart/index.ts';
 	import { cn } from '#lib/utils.ts';
+	import AreaPlot from './AreaPlot.svelte';
 	import BarPlot from './BarPlot.svelte';
 	import { describePoint, pointRows, type PointRef, type PointRows } from './drill.ts';
 	import LinePlot from './LinePlot.svelte';
 	import PiePlot from './PiePlot.svelte';
-	import { arrangeLike, pieLegend, toPlot } from './plot.ts';
+	import { arrangeLike, pieLegend, ringLegend, toPlot } from './plot.ts';
 	import PlotLegend from './PlotLegend.svelte';
 	import PointMenu from './PointMenu.svelte';
+	import RadialPlot from './RadialPlot.svelte';
 	import { describeSpec, describeValue, isAdditive, withFilters } from './spec.ts';
 
 	interface Props {
@@ -34,7 +36,6 @@
 
 	const data = $derived(arrangeLike(unordered, base));
 	const plot = $derived(toPlot(data, describeValue(spec), base));
-	const isPie = $derived(spec.kind === 'pie');
 	const config = $derived(
 		Object.fromEntries(plot.series.map(({ key, label, color }) => [key, { label, color }]))
 	);
@@ -88,8 +89,10 @@
 	{:else}
 		<div class="min-h-0 w-full flex-1">{@render drawn()}</div>
 	{/if}
-	{#if isPie}
+	{#if spec.kind === 'pie'}
 		<PlotLegend items={pieLegend(plot)} />
+	{:else if spec.kind === 'radial'}
+		<PlotLegend items={ringLegend(plot)} />
 	{:else if spec.category !== null}
 		<PlotLegend items={plot.series} />
 	{/if}
@@ -102,12 +105,22 @@
 		role="img"
 		aria-label={describeSpec(spec)}
 	>
-		{#if isPie}
+		{#if spec.kind === 'pie'}
 			<PiePlot bind:this={drawing} bind:chart {plot} />
+		{:else if spec.kind === 'radial'}
+			<RadialPlot bind:this={drawing} bind:chart {plot} />
 		{:else if spec.kind === 'line'}
 			<LinePlot bind:this={drawing} bind:chart {plot} axis={data.axis} />
+		{:else if spec.kind === 'area'}
+			<AreaPlot bind:this={drawing} bind:chart {plot} axis={data.axis} stacked={isAdditive(spec)} />
 		{:else}
-			<BarPlot bind:this={drawing} bind:chart {plot} stacked={isAdditive(spec)} />
+			<BarPlot
+				bind:this={drawing}
+				bind:chart
+				{plot}
+				stacked={isAdditive(spec)}
+				horizontal={spec.kind === 'horizontalBar'}
+			/>
 		{/if}
 	</Chart.Container>
 {/snippet}

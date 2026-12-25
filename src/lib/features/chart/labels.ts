@@ -92,12 +92,14 @@ function timeTick(grain: Grain, span: number): (date: Date) => string {
 export function omissions(spec: ChartSpec, data: ChartData): string | null {
 	const notes: string[] = [];
 	const names = data.points.length + data.hiddenValues;
-	// The slices that did not fit are in “Other”.
+	// The slices of a pie that did not fit are in “Other”.
 	if (data.hiddenValues > 0 && spec.kind !== 'pie') {
 		notes.push(`Shows the ${data.points.length} highest of ${count(names, 'value')}`);
 	}
 	if (data.negativeValues > 0) {
-		notes.push(`Leaves out ${count(data.negativeValues, 'slice')} below zero`);
+		notes.push(
+			`Leaves out ${count(data.negativeValues, spec.kind === 'pie' ? 'slice' : 'value')} below zero`
+		);
 	}
 	if (data.skippedRows > 0) {
 		notes.push(`Leaves out ${count(data.skippedRows, 'row')} without “${spec.x}”`);

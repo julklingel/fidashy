@@ -4,3 +4,4 @@ mod axis;
 pub mod controller;
 mod model;
 mod service;
+mod totals;

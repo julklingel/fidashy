@@ -1,6 +1,8 @@
 <script lang="ts">
+	import type { LegendItem } from './plot.ts';
+
 	interface Props {
-		items: { key: string; label: string; color: string; detail?: string }[];
+		items: LegendItem[];
 	}
 
 	let { items }: Props = $props();

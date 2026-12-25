@@ -7,7 +7,13 @@
 	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
 	import ChartForm from '#lib/features/chart/ChartForm.svelte';
 	import ChartView from '#lib/features/chart/ChartView.svelte';
-	import { describeSpec, problems, suggestSpec, withFilters } from '#lib/features/chart/spec.ts';
+	import {
+		describeSpec,
+		normalizeSpec,
+		problems,
+		suggestSpec,
+		withFilters
+	} from '#lib/features/chart/spec.ts';
 
 	interface Props {
 		/** The chart to edit. A new one starts without. */
@@ -32,7 +38,9 @@
 		aggregate: 'count',
 		y: null,
 		category: null,
-		filters: []
+		filters: [],
+		columns: [],
+		summaries: []
 	};
 	const [first] = catalog.tables;
 
@@ -41,8 +49,12 @@
 	let title = $state(content?.title ?? '');
 	// svelte-ignore state_referenced_locally
 	let spec = $state.raw(
-		// With a single table there is nothing to choose.
-		content?.spec ?? (first && catalog.tables.length === 1 ? suggestSpec(first, 'bar') : blank)
+		content
+			? normalizeSpec(content.spec, catalog.get(content.spec.table))
+			: // With a single table there is nothing to choose.
+				first && catalog.tables.length === 1
+				? suggestSpec(first, 'bar')
+				: blank
 	);
 	let error = $state<string | null>(null);
 	let saving = $state(false);
@@ -69,9 +81,9 @@
 	<Dialog.Content class="max-h-[calc(100svh-2rem)] overflow-y-auto sm:max-w-4xl">
 		<form class="contents" onsubmit={save}>
 			<Dialog.Header>
-				<Dialog.Title>{content ? 'Edit chart' : 'New chart'}</Dialog.Title>
+				<Dialog.Title>{content ? 'Edit element' : 'New element'}</Dialog.Title>
 				<Dialog.Description>
-					The chart stays connected to its table and changes along with it.
+					It stays connected to its table and changes along with it.
 				</Dialog.Description>
 			</Dialog.Header>
 			<div class="grid gap-6 sm:grid-cols-[16rem_1fr]">
@@ -88,9 +100,12 @@
 						/>
 					</Field.Field>
 				</Field.Group>
-				<div class="h-80 min-w-0 rounded-lg bg-card p-3 ring-1 ring-foreground/10 sm:h-full">
+				<!-- The preview fills its frame but must not stretch it, because a table can have any height. -->
+				<div
+					class="relative h-80 min-w-0 rounded-lg bg-card ring-1 ring-foreground/10 *:absolute *:inset-3 sm:h-full"
+				>
 					{#if isComplete}
-						<div class="flex size-full flex-col gap-2">
+						<div class="flex flex-col gap-2">
 							<div class="min-h-0 flex-1">
 								<ChartView spec={withFilters(spec, dashboardFilters)} />
 							</div>
@@ -101,7 +116,7 @@
 							{/if}
 						</div>
 					{:else}
-						<p class="grid size-full place-items-center text-center text-muted-foreground">
+						<p class="grid place-items-center text-center text-muted-foreground">
 							{spec.table ? 'Choose the columns to show.' : 'Choose a table to see a preview.'}
 						</p>
 					{/if}
@@ -111,7 +126,7 @@
 				{#if error}<Field.Error class="mr-auto">{error}</Field.Error>{/if}
 				<Button variant="outline" onclick={onclose}>Cancel</Button>
 				<Button type="submit" disabled={!isComplete || saving}>
-					{content ? 'Save' : 'Add chart'}
+					{content ? 'Save' : 'Add'}
 				</Button>
 			</Dialog.Footer>
 		</form>

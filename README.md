@@ -98,6 +98,12 @@ source appear at once and nothing has to be copied.
 - Tables, charts and dashboards share their filters: `core/filters.rs` turns them into SQL, and
   `features/filter` has the form. For columns with up to 50 values, `filter` finds the values to choose
   from.
+- Cards and tables are charts as well, so filters, focus and storage work the same for them. A card gets
+  its number, and a table the rows at its end, from `chart/totals.rs`. The other rows of a table come from
+  `browse`, page by page. Only they can have a median: groups are combined again for “Other”, and a median
+  of medians would be wrong.
+- `ChartKind` lists everything that a dashboard can show. A new kind needs its limits in `chart/axis.rs`, its
+  rules in `features/chart/spec.ts`, and a component that `ChartPlot` or `ChartView` draws.
 - The filters of a dashboard belong to one table each. The interface adds them to the `ChartSpec` of
   every chart with that table (`withFilters`), so the backend treats them like those of the chart.
 - Charts load when they scroll into view. `ChartCache` keeps their data until the catalog is refreshed,

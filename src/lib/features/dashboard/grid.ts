@@ -1,10 +1,16 @@
-import type { ChartPlace, Place } from '#lib/api/index.ts';
+import type { ChartKind, ChartPlace, Place } from '#lib/api/index.ts';
 
 /** Cards sit on a grid and move up as far as they can, so there are never gaps above them. */
 export const COLUMNS = 12;
-export const MIN_WIDTH = 3;
-export const MIN_HEIGHT = 4;
-const NEW_CARD = { width: 6, height: 6 };
+
+type Size = Pick<Place, 'width' | 'height'>;
+
+/** The smallest size of a card, and the one it starts with. A single number needs little room. */
+export function sizesOf(kind: ChartKind): { min: Size; start: Size } {
+	if (kind === 'card') return { min: { width: 2, height: 3 }, start: { width: 3, height: 3 } };
+	const start = { width: kind === 'table' ? 8 : 6, height: 6 };
+	return { min: { width: 3, height: 4 }, start };
+}
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 
@@ -56,14 +62,19 @@ export function move(cards: readonly ChartPlace[], id: string, x: number, y: num
 	return arrange(cards, id, target, edge);
 }
 
-export function resize(cards: readonly ChartPlace[], id: string, width: number, height: number) {
+export function resize(
+	cards: readonly ChartPlace[],
+	id: string,
+	{ width, height }: Size,
+	min: Size
+) {
 	const card = cards.find((card) => card.id === id);
 	if (!card) return [...cards];
 	const { place } = card;
 	const target = {
 		...place,
-		width: clamp(width, MIN_WIDTH, COLUMNS - place.x),
-		height: Math.max(height, MIN_HEIGHT)
+		width: clamp(width, min.width, COLUMNS - place.x),
+		height: Math.max(height, min.height)
 	};
 	return arrange(cards, id, target, place.y);
 }
@@ -90,10 +101,10 @@ export function remove(cards: readonly ChartPlace[], id: string): ChartPlace[] {
 }
 
 /** The first place where a new card fits without moving others. */
-export function freePlace(cards: readonly ChartPlace[]): Place {
-	let best: Place = { x: 0, y: bottom(cards), ...NEW_CARD };
-	for (let x = 0; x <= COLUMNS - NEW_CARD.width; x += 1) {
-		const candidate = { x, y: 0, ...NEW_CARD };
+export function freePlace(cards: readonly ChartPlace[], size: Size): Place {
+	let best: Place = { x: 0, y: bottom(cards), ...size };
+	for (let x = 0; x <= COLUMNS - size.width; x += 1) {
+		const candidate = { x, y: 0, ...size };
 		const y = bottom(cards.filter(({ place }) => shareColumns(place, candidate)));
 		if (y < best.y) best = { ...candidate, y };
 	}

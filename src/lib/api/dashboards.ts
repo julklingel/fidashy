@@ -3,16 +3,25 @@ import type { Filter } from './filters.ts';
 
 /** Mirrors `core/charts.rs`, and the models of `dashboard` and `chart` in `src-tauri/src`. */
 
-export type ChartKind = 'bar' | 'line' | 'pie';
-export type Aggregate = 'count' | 'sum' | 'average' | 'min' | 'max';
+export type ChartKind =
+	'bar' | 'horizontalBar' | 'line' | 'area' | 'pie' | 'radial' | 'card' | 'table';
+/** Only cards and tables can have a median. */
+export type Aggregate = 'count' | 'sum' | 'average' | 'median' | 'min' | 'max';
 export type Grain =
 	'minute' | 'hour' | 'day' | 'week' | 'month' | 'quarter' | 'year' | 'decade' | 'century';
+
+/** A column of a table on a dashboard. */
+export interface ShownColumn {
+	name: string;
+	/** Whether the rows at the end have a value for it. */
+	summarized: boolean;
+}
 
 /** Connects a chart with the columns of a table. */
 export interface ChartSpec {
 	kind: ChartKind;
 	table: string;
-	/** Column of the x axis, or of the slices of a pie. */
+	/** Column of the x axis, or of the slices of a pie. Empty for cards and tables. */
 	x: string;
 	/** How finely dates on the x axis are grouped. Fits the data if missing. */
 	grain: Grain | null;
@@ -23,6 +32,10 @@ export interface ChartSpec {
 	category: string | null;
 	/** The chart only uses rows that fit all of them. */
 	filters: Filter[];
+	/** What a table shows, in this order. */
+	columns: ShownColumn[];
+	/** The rows at the end of a table. */
+	summaries: Aggregate[];
 }
 
 // dashboard
@@ -80,6 +93,10 @@ export interface ChartPoint {
 	values: (number | null)[];
 }
 
+/**
+ * A card has a single point. A table has a point for each row at its end, named after the aggregate,
+ * and a series for each column that is summarized.
+ */
 export interface ChartData {
 	axis: ChartAxis;
 	/** The categories, or a single one if the chart has none. */
@@ -87,7 +104,7 @@ export interface ChartData {
 	points: ChartPoint[];
 	/** Values of the x axis that did not fit. */
 	hiddenValues: number;
-	/** Slices that a pie cannot show, because they are below zero. */
+	/** Slices and rings that cannot be shown, because they are below zero. */
 	negativeValues: number;
 	/** Rows without a usable date or number for the x axis. */
 	skippedRows: number;

@@ -9,7 +9,7 @@ import {
 	type TableFilters
 } from '#lib/api/index.ts';
 import { checkNew } from '#lib/features/filter/filters.ts';
-import { changed, freePlace, remove } from './grid.ts';
+import { changed, freePlace, remove, resize, sizesOf } from './grid.ts';
 
 const NONE: Filter[] = [];
 
@@ -56,14 +56,22 @@ export class Board {
 
 	/** Returns the id of the new chart. */
 	async add(content: ChartContent): Promise<string> {
-		const chart = await charts.create(this.dashboardId, content, freePlace(this.charts));
+		const place = freePlace(this.charts, sizesOf(content.spec.kind).start);
+		const chart = await charts.create(this.dashboardId, content, place);
 		this.charts = [...this.charts, chart];
 		return chart.id;
 	}
 
 	async update(id: string, content: ChartContent) {
 		await charts.update(id, content);
+		const before = this.charts.find((chart) => chart.id === id)?.spec.kind;
 		this.charts = this.charts.map((chart) => (chart.id === id ? { ...chart, ...content } : chart));
+		// A chart does not fit where a single number was, and the other way round.
+		const { kind } = content.spec;
+		if ((before === 'card') !== (kind === 'card')) {
+			const { start, min } = sizesOf(kind);
+			await this.arrange(resize(this.charts, id, start, min));
+		}
 	}
 
 	async delete(id: string) {

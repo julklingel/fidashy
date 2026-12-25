@@ -4,10 +4,12 @@
 	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
 	import { cn } from '#lib/utils.ts';
 	import { ChartFeed, useChartCache } from './chart-feed.svelte.ts';
+	import BigNumber from './BigNumber.svelte';
 	import ChartPlot from './ChartPlot.svelte';
 	import type { PointRows } from './drill.ts';
 	import { omissions } from './labels.ts';
 	import { withFilters } from './spec.ts';
+	import SummaryTable from './SummaryTable.svelte';
 
 	interface Props {
 		spec: ChartSpec;
@@ -60,6 +62,15 @@
 		<p class="m-auto max-w-xs text-center text-muted-foreground" role="alert">{feed.error}</p>
 	{:else if !feed.data || !feed.spec}
 		<Skeleton class="size-full" />
+	{:else if feed.spec.kind === 'table'}
+		{const table = $derived(catalog.get(feed.spec.table))}
+		{#if table}
+			{#key table.name}
+				<SummaryTable {table} spec={feed.spec} data={feed.data} />
+			{/key}
+		{/if}
+	{:else if feed.spec.kind === 'card'}
+		<BigNumber value={feed.data.points[0]?.values[0] ?? null} />
 	{:else if feed.data.points.length === 0}
 		<p class="m-auto text-center text-muted-foreground">
 			{feed.spec.filters.length > 0 ? 'No row fits the filters.' : 'There is nothing to show yet.'}

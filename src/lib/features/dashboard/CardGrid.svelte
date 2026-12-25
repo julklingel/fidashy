@@ -4,7 +4,7 @@
 	import type { Chart, ChartPlace } from '#lib/api/index.ts';
 	import { cn } from '#lib/utils.ts';
 	import { dragInside } from './drag.ts';
-	import { bottom, COLUMNS, move, nudge, resize, type Direction } from './grid.ts';
+	import { bottom, COLUMNS, move, nudge, resize, sizesOf, type Direction } from './grid.ts';
 
 	const GAP = 12;
 	const ROW = 40;
@@ -50,6 +50,9 @@
 
 	const target = $derived(drag && byId.get(drag.id));
 
+	const resizeTo = ({ id, spec }: Chart, width: number, height: number) =>
+		resize(charts, id, { width, height }, sizesOf(spec.kind).min);
+
 	function handle(chart: Chart, mode: 'move' | 'resize') {
 		return dragInside(() => scroller, {
 			onstart: () => (drag = { id: chart.id, mode, dx: 0, dy: 0, places: charts }),
@@ -59,7 +62,7 @@
 				const places =
 					mode === 'move'
 						? move(charts, chart.id, x + columns, y + rows)
-						: resize(charts, chart.id, width + columns, height + rows);
+						: resizeTo(chart, width + columns, height + rows);
 				drag = { id: chart.id, mode, dx, dy, places };
 			},
 			onend: () => {
@@ -85,9 +88,7 @@
 		const { width, height } = chart.place;
 		const change = direction === 'right' || direction === 'down' ? 1 : -1;
 		const isWidth = direction === 'left' || direction === 'right';
-		onarrange(
-			resize(charts, chart.id, width + (isWidth ? change : 0), height + (isWidth ? 0 : change))
-		);
+		onarrange(resizeTo(chart, width + (isWidth ? change : 0), height + (isWidth ? 0 : change)));
 	}
 </script>
 

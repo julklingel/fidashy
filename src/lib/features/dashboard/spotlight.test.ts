@@ -14,7 +14,9 @@ const chart = (id: string, table: string): Chart => ({
 		aggregate: 'count',
 		y: null,
 		category: null,
-		filters: []
+		filters: [],
+		columns: [],
+		summaries: []
 	}
 });
 const rows = (name: string) => ({

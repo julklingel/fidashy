@@ -91,7 +91,7 @@ pub fn list_charts(state: &AppState, dashboard_id: &str) -> AppResult<Vec<Chart>
     Ok(connection
         .prepare(
             "SELECT id, title, kind, table_name, x_column, grain, aggregate, y_column,
-                 category_column, filters, x, y, width, height
+                 category_column, filters, x, y, width, height, columns, summaries
              FROM dashboards.charts WHERE dashboard_id = ? ORDER BY y, x",
         )?
         .query_map([dashboard_id], read_chart)?
@@ -109,7 +109,8 @@ pub fn create_chart(
     let id = Uuid::new_v4().to_string();
     let ChartContent { title, spec } = &content;
     connection.execute(
-        "INSERT INTO dashboards.charts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO dashboards.charts
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         params![
             id,
             dashboard_id,
@@ -126,6 +127,8 @@ pub fn create_chart(
             place.width,
             place.height,
             to_json(&spec.filters),
+            to_json(&spec.columns),
+            to_json(&spec.summaries),
         ],
     )?;
     Ok(Chart { id, content, place })
@@ -135,7 +138,8 @@ pub fn update_chart(state: &AppState, id: &str, content: &ChartContent) -> AppRe
     let ChartContent { title, spec } = content;
     let changed = state.db.writer().execute(
         "UPDATE dashboards.charts SET title = ?, kind = ?, table_name = ?, x_column = ?,
-             grain = ?, aggregate = ?, y_column = ?, category_column = ?, filters = ?
+             grain = ?, aggregate = ?, y_column = ?, category_column = ?, filters = ?,
+             columns = ?, summaries = ?
          WHERE id = ?",
         params![
             title.trim(),
@@ -147,6 +151,8 @@ pub fn update_chart(state: &AppState, id: &str, content: &ChartContent) -> AppRe
             spec.y,
             spec.category,
             to_json(&spec.filters),
+            to_json(&spec.columns),
+            to_json(&spec.summaries),
             id,
         ],
     )?;
@@ -183,6 +189,8 @@ fn read_chart(row: &Row<'_>) -> duckdb::Result<Chart> {
         y: row.get(7)?,
         category: row.get(8)?,
         filters: read_filters(row, 9)?,
+        columns: from_json(row, 14)?,
+        summaries: from_json(row, 15)?,
     };
     Ok(Chart {
         id: row.get(0)?,
@@ -212,9 +220,12 @@ fn to_json(value: &impl Serialize) -> String {
 }
 
 fn read_filters(row: &Row<'_>, index: usize) -> duckdb::Result<Vec<Filter>> {
+    Ok(filters::join_alternatives(from_json(row, index)?))
+}
+
+fn from_json<T: DeserializeOwned>(row: &Row<'_>, index: usize) -> duckdb::Result<T> {
     let text: String = row.get(index)?;
-    let filters = serde_json::from_str(&text).map_err(|error| unreadable(index, error))?;
-    Ok(filters::join_alternatives(filters))
+    serde_json::from_str(&text).map_err(|error| unreadable(index, error))
 }
 
 fn unreadable(index: usize, error: serde_json::Error) -> duckdb::Error {
@@ -262,7 +273,7 @@ fn available_name<'a>(connection: &Connection, id: &str, name: &'a str) -> AppRe
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::charts::{Aggregate, ChartKind, Grain};
+    use crate::core::charts::{Aggregate, ChartKind, Grain, ShownColumn};
     use crate::core::filters::Operator;
     use crate::core::testing;
 
@@ -276,6 +287,8 @@ mod tests {
             y: Some("price".into()),
             category: None,
             filters: Vec::new(),
+            columns: Vec::new(),
+            summaries: Vec::new(),
         };
         ChartContent { title: title.into(), spec }
     }
@@ -332,7 +345,11 @@ mod tests {
         let id = create(&state, "Sales").unwrap().id;
         let first = create_chart(&state, &id, content("First", "orders"), PLACE).unwrap();
         let below = Place { y: 5, ..PLACE };
-        let second = create_chart(&state, &id, content("Second", "stores"), below).unwrap();
+        let mut table = content("Second", "stores");
+        table.spec.kind = ChartKind::Table;
+        table.spec.columns = vec![ShownColumn { name: "a \"b\"".into(), summarized: true }];
+        table.spec.summaries = vec![Aggregate::Median, Aggregate::Sum];
+        let second = create_chart(&state, &id, table, below).unwrap();
         assert_eq!(list_charts(&state, &id).unwrap(), [first.clone(), second.clone()]);
 
         let mut changed = content("", "orders");

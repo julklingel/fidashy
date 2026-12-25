@@ -1,5 +1,6 @@
-import type { ChartData, ChartLabel } from '#lib/api/index.ts';
-import { formatLabel, formatShare, parseTime, tickFormatter } from './labels.ts';
+import { scaleLinear, scalePoint, scaleUtc } from 'd3-scale';
+import type { ChartAxis, ChartData, ChartLabel } from '#lib/api/index.ts';
+import { formatLabel, formatShare, formatValue, parseTime, tickFormatter } from './labels.ts';
 
 /** A category of the chart, with the key of its values in every row. */
 export interface PlotSeries {
@@ -18,7 +19,7 @@ export interface PlotRow {
 	tick: string;
 	/** Position on an axis of numbers or dates. */
 	position: number | Date | null;
-	/** Of the slice, if this is a pie. */
+	/** Of the slice or ring. */
 	color: string;
 	[series: `s${number}`]: number | null;
 }
@@ -31,6 +32,9 @@ export interface Plot {
 /** Leaves room for the numbers on the left, and for half of the last name on the right. */
 export const PADDING = { top: 8, right: 24, bottom: 24, left: 40 };
 
+/** With horizontal bars, the names are on the left and need more room. */
+export const HORIZONTAL_PADDING = { top: 4, right: 24, bottom: 24, left: 92 };
+
 /** About how many numbers the y axis has. Each of them gets a line. */
 export const VALUE_TICKS = 5;
 
@@ -42,10 +46,15 @@ function sliceColor(index: number, slices: number): string {
 	return `color-mix(in oklch, var(--chart-slice-first), var(--chart-slice-last) ${share}%)`;
 }
 
+export interface LegendItem {
+	key: string;
+	label: string;
+	color: string;
+	detail?: string;
+}
+
 /** The slices with their share of the whole, since similar greens are hard to match by eye. */
-export function pieLegend({
-	rows
-}: Plot): { key: string; label: string; color: string; detail: string }[] {
+export function pieLegend({ rows }: Plot): LegendItem[] {
 	const total = rows.reduce((sum, row) => sum + (row.s0 ?? 0), 0);
 	return rows.map((row) => ({
 		key: row.key,
@@ -53,6 +62,25 @@ export function pieLegend({
 		color: row.color,
 		detail: formatShare((row.s0 ?? 0) / total)
 	}));
+}
+
+/** The rings with their values, since they have no axis to read them from. */
+export const ringLegend = ({ rows }: Plot): LegendItem[] =>
+	rows.map(({ key, label, color, s0 }) => ({ key, label, color, detail: formatValue(s0 ?? 0) }));
+
+/** How the points of lines and areas are spread. Numbers and dates keep their distances. */
+export function spread({ rows }: Plot, axis: ChartAxis) {
+	const x = (row: PlotRow) => (axis.type === 'names' ? row.key : row.position);
+	/** `Date` objects of the same time are different keys, so times are looked up as numbers. */
+	const idOf = (x: unknown) => (x instanceof Date ? x.getTime() : x);
+	const ticks = new Map(rows.map((row) => [idOf(x(row)), row.tick]));
+	return {
+		x,
+		scale: axis.type === 'names' ? scalePoint() : axis.type === 'time' ? scaleUtc() : scaleLinear(),
+		/** Only the marks at the start of a period have a name. */
+		ticks: () => rows.map(x),
+		format: (value: unknown) => ticks.get(idOf(value)) ?? ''
+	};
 }
 
 /** Tells an empty cell from the text “null”, and “Other” from a value with that name. */

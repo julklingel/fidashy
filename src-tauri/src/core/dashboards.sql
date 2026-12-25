@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS dashboards.charts (
     kind VARCHAR NOT NULL,
     -- The table may be missing. The chart then says so until it is connected again.
     table_name VARCHAR NOT NULL,
+    -- Empty for cards and tables.
     x_column VARCHAR NOT NULL,
     grain VARCHAR,
     aggregate VARCHAR NOT NULL,
@@ -29,7 +30,10 @@ CREATE TABLE IF NOT EXISTS dashboards.charts (
     width INTEGER NOT NULL,
     height INTEGER NOT NULL,
     -- Always read and written as a whole, as JSON.
-    filters VARCHAR DEFAULT '[]'
+    filters VARCHAR DEFAULT '[]',
+    -- What a table shows: its columns, and the kinds of rows at its end. JSON as well.
+    columns VARCHAR DEFAULT '[]',
+    summaries VARCHAR DEFAULT '[]'
 );
 
 -- Filters for all charts of a dashboard that show the table. There is at most one row for each
@@ -43,3 +47,7 @@ CREATE TABLE IF NOT EXISTS dashboards.table_filters (
 
 -- For files from before charts had filters.
 ALTER TABLE dashboards.charts ADD COLUMN IF NOT EXISTS filters VARCHAR DEFAULT '[]';
+
+-- For files from before there were tables on dashboards.
+ALTER TABLE dashboards.charts ADD COLUMN IF NOT EXISTS columns VARCHAR DEFAULT '[]';
+ALTER TABLE dashboards.charts ADD COLUMN IF NOT EXISTS summaries VARCHAR DEFAULT '[]';

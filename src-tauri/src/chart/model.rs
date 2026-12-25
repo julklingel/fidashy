@@ -3,6 +3,9 @@ use serde::Serialize;
 use crate::core::charts::Grain;
 
 /// A chart that is ready to draw. Its size is limited no matter how many rows the table has.
+///
+/// A card has a single point. A table has a point for each row at its end, named after the aggregate,
+/// and a series for each column that is summarized. The other rows come from `browse`.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChartData {
@@ -12,7 +15,7 @@ pub struct ChartData {
     pub points: Vec<Point>,
     /// Values of the x axis that did not fit.
     pub hidden_values: u64,
-    /// Slices that a pie cannot show, because they are below zero.
+    /// Slices and rings that cannot be shown, because they are below zero.
     pub negative_values: u64,
     /// Rows without a usable date or number for the x axis.
     pub skipped_rows: u64,

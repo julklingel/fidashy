@@ -9,8 +9,8 @@ use crate::core::columns::ColumnType;
 use crate::core::database::{TableColumn, quote};
 use crate::core::error::AppResult;
 
-/// Slices of a pie, and categories of the other charts. The rest becomes “Other”. There are as many
-/// colors that people with color blindness can tell apart.
+/// Slices of a pie, rings, and categories of the other charts. The rest becomes “Other”, except for
+/// rings. There are as many colors that people with color blindness can tell apart.
 pub const MAX_PARTS: usize = 7;
 const MAX_NAMES: usize = 30;
 
@@ -85,9 +85,13 @@ struct Limits {
 impl Limits {
     fn of(kind: ChartKind) -> Self {
         match kind {
-            ChartKind::Bar => Self { numbers: 60, ranges: 30, times: 60, chosen_times: 200 },
-            ChartKind::Line => Self { numbers: 500, ranges: 200, times: 400, chosen_times: 2_000 },
-            ChartKind::Pie => {
+            ChartKind::Bar | ChartKind::HorizontalBar => {
+                Self { numbers: 60, ranges: 30, times: 60, chosen_times: 200 }
+            }
+            ChartKind::Line | ChartKind::Area => {
+                Self { numbers: 500, ranges: 200, times: 400, chosen_times: 2_000 }
+            }
+            ChartKind::Pie | ChartKind::Radial | ChartKind::Card | ChartKind::Table => {
                 Self { numbers: 0, ranges: 0, times: MAX_PARTS, chosen_times: MAX_PARTS }
             }
         }
@@ -124,7 +128,7 @@ impl Axis {
     ) -> AppResult<Self> {
         match column.kind {
             ColumnType::Date | ColumnType::Timestamp => time(connection, spec, rows, column),
-            ColumnType::Integer | ColumnType::Decimal if spec.kind != ChartKind::Pie => {
+            ColumnType::Integer | ColumnType::Decimal if !spec.kind.is_round() => {
                 numbers(connection, spec, rows, column)
             }
             _ => Ok(names(spec, column)),
@@ -147,7 +151,7 @@ impl Axis {
 }
 
 fn names(spec: &ChartSpec, column: &TableColumn) -> Axis {
-    let max = if spec.kind == ChartKind::Pie { MAX_PARTS } else { MAX_NAMES };
+    let max = if spec.kind.is_round() { MAX_PARTS } else { MAX_NAMES };
     Axis {
         kind: AxisKind::Names,
         key: name_key(column),
