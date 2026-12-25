@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase")]
 pub struct DuplicatesPlan {
     pub table: String,
-    /// Columns that decide whether two rows are the same. If missing, all of them except the ones
-    /// with the categories from Fidashy.
+    /// Columns that decide whether two rows are the same. If missing, all of them except
+    /// calculated ones and the ones with the categories from Fidashy.
     pub compare: Option<Vec<String>>,
     /// Only matters for chosen columns, because the others may differ.
     pub keep: Keep,

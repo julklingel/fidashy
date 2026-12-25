@@ -39,6 +39,24 @@ CREATE TABLE IF NOT EXISTS meta.column_links (
     PRIMARY KEY (linked_id, column_position, source_position)
 );
 
+-- Columns that are worked out from others. The values are stored in the table like all others, and
+-- `core/calculated.rs` keeps them up to date.
+CREATE TABLE IF NOT EXISTS meta.calculated_columns (
+    table_name VARCHAR NOT NULL,
+    column_name VARCHAR NOT NULL,
+    formula VARCHAR NOT NULL,
+    PRIMARY KEY (table_name, column_name)
+);
+
+-- How the table view shows the columns of a table. Columns that are missing here come last.
+CREATE TABLE IF NOT EXISTS meta.column_layout (
+    table_name VARCHAR NOT NULL,
+    position INTEGER NOT NULL,
+    column_name VARCHAR NOT NULL,
+    hidden BOOLEAN NOT NULL,
+    PRIMARY KEY (table_name, position)
+);
+
 -- Where the user put a table in the structure view.
 CREATE TABLE IF NOT EXISTS meta.table_positions (
     table_name VARCHAR PRIMARY KEY,

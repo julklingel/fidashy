@@ -2,11 +2,13 @@ use duckdb::Connection;
 
 use super::model::{Outcome, TypeChange, TypeCheck};
 use crate::core::AppState;
+use crate::core::calculated;
 use crate::core::categories;
 use crate::core::columns::ColumnType;
 use crate::core::convert::{Format, changes, convert, has_short_year};
 use crate::core::database::{self, TableColumn, quote};
 use crate::core::error::{AppError, AppResult};
+use crate::core::layout;
 use crate::core::linked::{self, LinkedColumn, LinkedTable};
 
 pub fn drop_column(state: &AppState, table: &str, column: &str) -> AppResult<()> {
@@ -22,6 +24,7 @@ pub fn drop_column(state: &AppState, table: &str, column: &str) -> AppResult<()>
         linked::without_gaps(&mut definition);
         linked::save(&transaction, table, &definition)?;
     } else {
+        calculated::column_deleted(&transaction, table, column)?;
         transaction.execute_batch(&format!(
             "ALTER TABLE main.{} DROP COLUMN {}",
             quote(table),
@@ -30,6 +33,7 @@ pub fn drop_column(state: &AppState, table: &str, column: &str) -> AppResult<()>
         linked::sync(&transaction, table)?;
         categories::sync(&transaction, table)?;
     }
+    layout::column_deleted(&transaction, table, column)?;
     transaction.commit()?;
     Ok(())
 }
@@ -80,6 +84,11 @@ pub fn change_type(state: &AppState, change: &TypeChange) -> AppResult<()> {
         if kind != ColumnType::Text && setup.is_some_and(|setup| setup.is_result(&change.column)) {
             return Err(AppError::invalid("Categories are always text."));
         }
+        if calculated::formulas(&transaction, &change.table)?.contains_key(&change.column) {
+            return Err(AppError::invalid(
+                "The type of a calculated column follows from its formula. Change the formula instead.",
+            ));
+        }
         let table = format!("main.{}", quote(&change.table));
         let name = quote(&column.name);
         if change.format != Format::Standard {
@@ -91,6 +100,7 @@ pub fn change_type(state: &AppState, change: &TypeChange) -> AppResult<()> {
             kind.to_sql(),
             convert(&column, kind, Format::Standard),
         ))?;
+        calculated::refresh(&transaction, &change.table, &[&change.column])?;
         linked::sync(&transaction, &change.table)?;
     }
     transaction.commit()?;

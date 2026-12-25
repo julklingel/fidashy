@@ -1,6 +1,7 @@
 mod ai;
 mod analysis;
 mod browse;
+mod calculate;
 mod catalog;
 mod categorize;
 mod chart;
@@ -69,8 +70,10 @@ pub fn run() {
             catalog::controller::drop_table,
             catalog::controller::save_positions,
             catalog::controller::reset_positions,
+            catalog::controller::save_layout,
             link::controller::create_linked_table,
             link::controller::update_linked_table,
+            link::controller::suggest_links,
             structure::controller::drop_column,
             structure::controller::check_column_type,
             structure::controller::change_column_type,
@@ -80,6 +83,10 @@ pub fn run() {
             browse::controller::fetch_rows,
             browse::controller::close_view,
             browse::controller::locate_row,
+            calculate::controller::formula_functions,
+            calculate::controller::check_formula,
+            calculate::controller::suggest_formula,
+            calculate::controller::save_calculated_column,
             categorize::controller::list_categories,
             categorize::controller::save_category_list,
             categorize::controller::delete_category_list,

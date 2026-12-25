@@ -29,6 +29,7 @@ const bank: Table = {
 		{ name: 'Fidashy subcategory', type: 'text' },
 		{ name: 'Categorized by', type: 'text' }
 	],
+	layout: [],
 	linked: null,
 	position: null
 };

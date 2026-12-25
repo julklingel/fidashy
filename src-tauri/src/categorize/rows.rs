@@ -6,6 +6,7 @@ use super::lists::{self, Label};
 use super::model::*;
 use super::pattern;
 use crate::core::AppState;
+use crate::core::calculated;
 use crate::core::categories::{self, Setup};
 use crate::core::database::{self, TableColumn, literal, quote};
 use crate::core::error::{AppError, AppResult};
@@ -117,6 +118,12 @@ impl Target {
         Ok(())
     }
 
+    /// Calculated columns may use the categories. Call it after changing any, in the same transaction.
+    pub fn recalculate(&self, connection: &Connection) -> AppResult<()> {
+        let Setup { table, category, subcategory, origin, .. } = &self.setup;
+        calculated::refresh(connection, table, &[category, subcategory, origin])
+    }
+
     fn open(&self, connection: &Connection) -> AppResult<u64> {
         let sql = format!("SELECT count(*) FROM {} WHERE {} IS NULL", self.table, self.category);
         Ok(connection.query_row(&sql, [], |row| row.get(0))?)
@@ -169,6 +176,7 @@ pub fn categorize(state: &AppState, table: &str) -> AppResult<RunOutcome> {
             ),
             [],
         )? as u64;
+        target.recalculate(&transaction)?;
         outcome.open += target.open(&transaction)?;
     }
     transaction.commit()?;
@@ -191,6 +199,7 @@ pub fn clear_automatic(state: &AppState, table: &str) -> AppResult<u64> {
             ),
             [],
         )? as u64;
+        target.recalculate(&transaction)?;
     }
     transaction.commit()?;
     Ok(cleared)
@@ -225,6 +234,7 @@ pub fn assign(state: &AppState, place: &RowPlace, entry_id: Option<&str>) -> App
             [&target.setup.list_id, &pattern],
         )?;
     }
+    target.recalculate(&transaction)?;
     transaction.commit()?;
     Ok(())
 }
@@ -378,6 +388,7 @@ pub fn assign_similar(
         ),
         [],
     )?;
+    target.recalculate(&transaction)?;
     transaction.commit()?;
     Ok(changed as u64)
 }
@@ -407,6 +418,7 @@ pub fn remember(state: &AppState, table: &str, entry_id: &str, pattern: &str) ->
         ),
         [],
     )?;
+    target.recalculate(&transaction)?;
     transaction.commit()?;
     Ok(())
 }
@@ -528,6 +540,30 @@ mod tests {
         "Telekom",
         "2024",
     ];
+
+    #[test]
+    fn formulas_follow_the_categories() {
+        let (state, _dir) = setup(&PAYMENTS);
+        execute(
+            &state,
+            "ALTER TABLE t ADD COLUMN fixed VARCHAR; ALTER TABLE t ADD COLUMN x BOOLEAN",
+        );
+        let formula = "IF([fidashy category] = \"Rent\", \"yes\", [Categorized by])";
+        calculated::save(&state.db.writer(), "t", "fixed", formula).unwrap();
+        calculated::save(&state.db.writer(), "t", "x", "ISBLANK([fixed])").unwrap();
+        let fixed = |row: usize| {
+            testing::rows(&state, "SELECT concat(fixed, ' ', x) FROM t").remove(row).remove(0)
+        };
+        assign(&state, &at(0), Some("rent")).unwrap();
+        assign(&state, &at(2), Some("house")).unwrap();
+        assert_eq!((fixed(0), fixed(2)), (Some("yes false".into()), Some("You false".into())));
+        let mut renamed = costs();
+        renamed.categories[0].name = "Home".into();
+        lists::save(&state, &renamed).unwrap();
+        assert_eq!(fixed(0), Some("You false".into()));
+        assign(&state, &at(0), None).unwrap();
+        assert_eq!(fixed(0), Some(" true".into()));
+    }
 
     #[test]
     fn a_choice_spreads_to_similar_rows_and_to_new_ones() {

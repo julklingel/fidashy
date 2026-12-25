@@ -58,6 +58,9 @@ pub fn save(state: &AppState, list: &CategoryList) -> AppResult<()> {
     store(&transaction, &list)?;
     if let Some(before) = before {
         rename(&transaction, &before, &list)?;
+        for setup in categories::all(&transaction)?.into_iter().filter(|s| s.list_id == list.id) {
+            super::rows::Target::new(&transaction, setup)?.recalculate(&transaction)?;
+        }
     }
     transaction.commit()?;
     Ok(())

@@ -1,8 +1,9 @@
 <script lang="ts">
 	import GripVerticalIcon from '@lucide/svelte/icons/grip-vertical';
+	import SquareFunctionIcon from '@lucide/svelte/icons/square-function';
 	import type { Attachment } from 'svelte/attachments';
 	import { resolve } from '$app/paths';
-	import type { ColumnType, Position, Table } from '#lib/api/index.ts';
+	import type { ColumnType, Position, Table, TableColumn } from '#lib/api/index.ts';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as ContextMenu from '#lib/components/ui/context-menu/index.ts';
@@ -27,6 +28,7 @@
 		onnudge: (dx: number, dy: number) => void;
 		onhover: (column: string | null) => void;
 		onchangetype: (column: string, type: ColumnType | null) => void;
+		oneditformula: (column: TableColumn) => void;
 		ondelete: (column: string) => void;
 	}
 
@@ -40,6 +42,7 @@
 		onnudge,
 		onhover,
 		onchangetype,
+		oneditformula,
 		ondelete
 	}: Props = $props();
 
@@ -53,6 +56,9 @@
 
 	/** The column that was clicked with the right button. All columns share one menu. */
 	let target = $state<string | null>(null);
+	const calculated = $derived(
+		table.columns.find((column) => column.name === target && column.formula)
+	);
 	const targetType = $derived.by(() => {
 		const linked = table.linked?.columns.find((column) => column.name === target);
 		if (linked && linked.type === null) return 'source';
@@ -130,7 +136,14 @@
 							onpointerleave={() => onhover(null)}
 							oncontextmenu={() => (target = column.name)}
 						>
-							<ColumnTypeIcon type={column.type} />
+							{#if column.formula}
+								<SquareFunctionIcon
+									class="size-3.5 shrink-0 text-primary"
+									aria-label="Calculated"
+								/>
+							{:else}
+								<ColumnTypeIcon type={column.type} />
+							{/if}
 							<span class="min-w-0 truncate" title={column.name}>{column.name}</span>
 							{#if !table.linked && shared.has(normalize(column.name))}
 								<span
@@ -151,32 +164,38 @@
 				{const column = $derived(target)}
 				<ContextMenu.Label class="truncate">{column}</ContextMenu.Label>
 				<ContextMenu.Group>
-					<ContextMenu.Sub>
-						<ContextMenu.SubTrigger>Change type</ContextMenu.SubTrigger>
-						<ContextMenu.SubContent>
-							<ContextMenu.RadioGroup value={targetType}>
-								{#if table.linked}
-									<ContextMenu.RadioItem
-										value="source"
-										closeOnSelect
-										onSelect={() => targetType !== 'source' && onchangetype(column, null)}
-									>
-										Same as the sources
-									</ContextMenu.RadioItem>
-								{/if}
-								{#each columnTypeNames as type (type)}
-									<ContextMenu.RadioItem
-										value={type}
-										closeOnSelect
-										onSelect={() => targetType !== type && onchangetype(column, type)}
-									>
-										<ColumnTypeIcon {type} />
-										{columnTypes[type].label}
-									</ContextMenu.RadioItem>
-								{/each}
-							</ContextMenu.RadioGroup>
-						</ContextMenu.SubContent>
-					</ContextMenu.Sub>
+					{#if calculated}
+						<ContextMenu.Item onSelect={() => oneditformula(calculated)}>
+							Edit formula…
+						</ContextMenu.Item>
+					{:else}
+						<ContextMenu.Sub>
+							<ContextMenu.SubTrigger>Change type</ContextMenu.SubTrigger>
+							<ContextMenu.SubContent>
+								<ContextMenu.RadioGroup value={targetType}>
+									{#if table.linked}
+										<ContextMenu.RadioItem
+											value="source"
+											closeOnSelect
+											onSelect={() => targetType !== 'source' && onchangetype(column, null)}
+										>
+											Same as the sources
+										</ContextMenu.RadioItem>
+									{/if}
+									{#each columnTypeNames as type (type)}
+										<ContextMenu.RadioItem
+											value={type}
+											closeOnSelect
+											onSelect={() => targetType !== type && onchangetype(column, type)}
+										>
+											<ColumnTypeIcon {type} />
+											{columnTypes[type].label}
+										</ContextMenu.RadioItem>
+									{/each}
+								</ContextMenu.RadioGroup>
+							</ContextMenu.SubContent>
+						</ContextMenu.Sub>
+					{/if}
 				</ContextMenu.Group>
 				<ContextMenu.Separator />
 				<ContextMenu.Group>

@@ -2,6 +2,7 @@ use duckdb::Connection;
 
 use super::model::*;
 use crate::core::AppState;
+use crate::core::calculated;
 use crate::core::categories::{self, Setup};
 use crate::core::database::{self, TableColumn, literal, quote};
 use crate::core::error::{AppError, AppResult};
@@ -73,10 +74,14 @@ impl Duplicates {
             )));
         }
         let setup = categories::find(connection, &plan.table)?;
-        let is_result = |name: &str| setup.as_ref().is_some_and(|setup| setup.is_result(name));
+        // Calculated columns add nothing to the others, but may depend on the categories.
+        let formulas = calculated::formulas(connection, &plan.table)?;
+        let is_derived = |name: &String| {
+            formulas.contains_key(name) || setup.as_ref().is_some_and(|setup| setup.is_result(name))
+        };
         let (compared, kept) = match &plan.compare {
             None => (
-                columns.iter().map(|c| &c.name).filter(|name| !is_result(name)).collect(),
+                columns.iter().map(|c| &c.name).filter(|name| !is_derived(name)).collect(),
                 setup.as_ref().map_or("min(rowid)".into(), best_categorized),
             ),
             Some(names) => {
@@ -292,6 +297,22 @@ mod tests {
         assert_eq!(remove(&state, &plan(None, Keep::First)).unwrap(), 4);
         assert_eq!(lines(&state, "t"), ["Metro/Home//You", "Aldi/Food//AI", "Rewe///Skipped"]);
         assert!(categories::find(&state.db.reader().unwrap(), "t").unwrap().is_some());
+    }
+
+    #[test]
+    fn calculated_columns_do_not_tell_rows_apart() {
+        let (state, _dir) = setup(
+            "CREATE TABLE t (shop VARCHAR, c VARCHAR, s VARCHAR, o VARCHAR, x VARCHAR);
+             INSERT INTO t VALUES ('Metro', NULL, NULL, NULL, 'open'),
+                 ('Metro', 'Home', NULL, 'You', 'done');
+             INSERT INTO categories.tables VALUES ('t', 'l', 'c', 's', 'o');",
+        );
+        let formula = "IF(ISBLANK([c]), \"open\", \"done\")";
+        calculated::save(&state.db.writer(), "t", "x", formula).unwrap();
+        assert_eq!(remove(&state, &plan(None, Keep::First)).unwrap(), 1);
+        assert_eq!(lines(&state, "t"), ["Metro/Home//You/done"]);
+        assert_eq!(calculated::formulas(&state.db.reader().unwrap(), "t").unwrap().len(), 1);
+        assert_eq!(remove(&state, &plan(Some(&["x"]), Keep::First)).unwrap(), 0);
     }
 
     #[test]
