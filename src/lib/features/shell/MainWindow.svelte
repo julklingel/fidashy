@@ -9,7 +9,7 @@
 	import { Ai, provideAi } from '#lib/features/ai/ai.svelte.ts';
 	import ModelDialog from '#lib/features/ai/ModelDialog.svelte';
 	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
-	import { announceChanges } from '#lib/features/catalog/changes.ts';
+	import { announceChanges, onReportedValues } from '#lib/features/catalog/changes.ts';
 	import { Categories, provideCategories } from '#lib/features/categorize/categories.svelte.ts';
 	import { ChartCache, provideChartCache } from '#lib/features/chart/chart-feed.svelte.ts';
 	import { Dashboards, provideDashboards } from '#lib/features/dashboard/dashboards.svelte.ts';
@@ -30,10 +30,11 @@
 	const loading = catalog.refresh();
 
 	onMount(() => void endSplash(loading));
+	onMount(() => onReportedValues((by) => catalog.valuesChanged(by)));
 
 	$effect(() => {
 		if (catalog.version > 0) {
-			void announceChanges();
+			void announceChanges(catalog.changedBy);
 			// Renaming a table or deleting a column also affects its categories.
 			void categories.refresh();
 		}

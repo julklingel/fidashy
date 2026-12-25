@@ -7,7 +7,6 @@ import {
 	type SimilarGroup
 } from '#lib/api/index.ts';
 import type { TableView } from '#lib/features/browse/table-view.svelte.ts';
-import type { Catalog } from '#lib/features/catalog/catalog.svelte.ts';
 import { count } from '#lib/format.ts';
 import type { Ai } from '#lib/features/ai/ai.svelte.ts';
 import type { Categories } from './categories.svelte.ts';
@@ -35,6 +34,7 @@ export class CategoryEditing {
 	target = $state.raw<Target | null>(null);
 	/** Similar rows that the user can give the same category. */
 	proposal = $state.raw<Proposal | null>(null);
+	/** Rows without a category. Only known after `countOpen`. */
 	open = $state<number | null>(null);
 	busy = $state(false);
 	/** True while similar rows are being looked for. */
@@ -46,9 +46,9 @@ export class CategoryEditing {
 	constructor(
 		readonly table: string,
 		readonly view: TableView,
-		readonly catalog: Catalog,
 		readonly categories: Categories,
-		readonly ai: Ai
+		/** Called after every change, so that charts and other windows follow. */
+		readonly onchanged: () => void
 	) {}
 
 	async countOpen() {
@@ -104,7 +104,8 @@ export class CategoryEditing {
 		});
 	}
 
-	async run() {
+	/** Uses what is known already, and then the AI model for the rest. */
+	async run(ai: Ai) {
 		await this.#work(async () => {
 			const { categorized, open } = await api.run(this.table);
 			// Sorting and filters may depend on the new categories.
@@ -113,20 +114,20 @@ export class CategoryEditing {
 			if (categorized > 0)
 				toast.success(`Categorized ${count(categorized, 'row')} from your earlier decisions`);
 			if (open === 0) return;
-			if (this.ai.busy) toast.info('The AI model is busy with something else.');
-			else if (this.ai.status?.isInstalled) void this.ai.categorize(this.table);
+			if (ai.busy) toast.info('The AI model is busy with something else.');
+			else if (ai.status?.isInstalled) void ai.categorize(this.table);
 			else {
 				toast.info(`${count(open, 'row')} are of a kind that Fidashy does not know yet`, {
 					description: 'Choose their category yourself, or let an AI on this computer do it.',
-					action: { label: 'Set up AI', onClick: () => (this.ai.configuring = true) }
+					action: { label: 'Set up AI', onClick: () => (ai.configuring = true) }
 				});
 			}
 		});
 	}
 
-	/** Shows what the AI model has done so far. */
+	/** Shows changes in place, also those by the AI model or another window. */
 	async refresh() {
-		await Promise.all([this.view.reload(), this.countOpen()]);
+		await Promise.all([this.view.reload(), this.open !== null && this.countOpen()]);
 	}
 
 	async clearAutomatic() {
@@ -139,8 +140,8 @@ export class CategoryEditing {
 	}
 
 	async #show() {
-		this.catalog.valuesChanged();
-		await Promise.all([this.view.reload(), this.countOpen()]);
+		this.onchanged();
+		await this.refresh();
 	}
 
 	async #work(work: () => Promise<void>) {

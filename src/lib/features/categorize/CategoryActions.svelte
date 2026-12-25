@@ -50,7 +50,7 @@
 		<span class="text-xs text-muted-foreground tabular-nums">
 			{count(editing.open, 'row')} without a category
 		</span>
-		<Button size="sm" disabled={editing.busy} onclick={() => editing.run()}>
+		<Button size="sm" disabled={editing.busy} onclick={() => editing.run(ai)}>
 			<TagsIcon data-icon="inline-start" /> Categorize
 		</Button>
 	{/if}

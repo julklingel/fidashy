@@ -8,6 +8,7 @@
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
 	import { buttonVariants } from '#lib/components/ui/button/index.ts';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
 	import { useCategories } from './categories.svelte.ts';
 
 	interface Props {
@@ -18,6 +19,7 @@
 	/** Renames and deletes the open category table. */
 	let { list, disabled }: Props = $props();
 
+	const catalog = useCatalog();
 	const categories = useCategories();
 	let renaming = $state(false);
 	let deleting = $state(false);
@@ -26,6 +28,8 @@
 		const { id, name } = list;
 		try {
 			await categories.delete(id);
+			// Other windows should not offer its categories any more.
+			catalog.valuesChanged();
 			toast.success(`Deleted “${name}”`);
 			await goto(resolve('/'));
 		} catch (error) {

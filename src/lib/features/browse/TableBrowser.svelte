@@ -7,9 +7,8 @@
 	import TableMenu from '#lib/features/catalog/TableMenu.svelte';
 	import { useCategories } from '#lib/features/categorize/categories.svelte.ts';
 	import CategoryActions from '#lib/features/categorize/CategoryActions.svelte';
-	import CategoryMenu from '#lib/features/categorize/CategoryMenu.svelte';
+	import CategoryEditor from '#lib/features/categorize/CategoryEditor.svelte';
 	import { CategoryEditing } from '#lib/features/categorize/editing.svelte.ts';
-	import SimilarDialog from '#lib/features/categorize/SimilarDialog.svelte';
 	import PageHeader from '#lib/features/shell/PageHeader.svelte';
 	import { quoted } from '#lib/format.ts';
 	import { toast } from 'svelte-sonner';
@@ -22,10 +21,11 @@
 	// svelte-ignore state_referenced_locally
 	const view = new TableView(table.name);
 
+	const catalog = useCatalog();
 	const categories = useCategories();
 	const ai = useAi();
 	// svelte-ignore state_referenced_locally
-	const editing = new CategoryEditing(table.name, view, useCatalog(), categories, ai);
+	const editing = new CategoryEditing(table.name, view, categories, () => catalog.valuesChanged());
 	const covered = $derived(categories.covers(table));
 	const editable = $derived(categories.resultColumns(table));
 
@@ -39,6 +39,11 @@
 	// Rows appear while the AI model is still at work.
 	$effect(() => {
 		if (ai.version > 0) void untrack(() => covered && editing.refresh());
+	});
+
+	// Another window has changed categories.
+	$effect(() => {
+		if (catalog.version > 0 && catalog.changedBy !== null) void untrack(() => editing.refresh());
 	});
 
 	function showUnsure() {
@@ -73,7 +78,4 @@
 	{editable}
 	onedit={(index, cell) => editing.choose(index, cell)}
 />
-<CategoryMenu {editing} />
-{#if editing.proposal}
-	<SimilarDialog {editing} proposal={editing.proposal} />
-{/if}
+<CategoryEditor {editing} />

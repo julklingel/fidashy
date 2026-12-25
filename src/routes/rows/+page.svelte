@@ -6,18 +6,25 @@
 	import SelectedRows from '#lib/features/browse/SelectedRows.svelte';
 	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
 	import { onChanges } from '#lib/features/catalog/changes.ts';
+	import { Categories, provideCategories } from '#lib/features/categorize/categories.svelte.ts';
 	import { skipSplash } from '#lib/features/shell/splash.ts';
 
 	/** A window of its own, without the sidebar. `openRowsWindow` opens it. */
 	const catalog = useCatalog();
+	const categories = provideCategories(new Categories());
 	const selection = selectionOf(page.url.searchParams);
 	const table = $derived(catalog.get(selection.table));
 	let filters = $state.raw(selection.filters);
 
+	function refresh() {
+		void catalog.refresh();
+		void categories.refresh();
+	}
+
 	onMount(() => {
 		skipSplash();
-		void catalog.refresh();
-		return onChanges(() => void catalog.refresh());
+		refresh();
+		return onChanges(refresh);
 	});
 </script>
 
