@@ -171,6 +171,24 @@ pub fn sync(connection: &Connection, table: &str) -> AppResult<()> {
     Ok(())
 }
 
+/// The linked columns that show a column of a stored table, as pairs of table and column.
+pub fn columns_showing(
+    connection: &Connection,
+    table: &str,
+    column: &str,
+) -> AppResult<Vec<(String, String)>> {
+    let mut found = Vec::new();
+    for name in names(connection)? {
+        let Some(linked) = find(connection, &name)? else { continue };
+        for item in linked.columns {
+            if item.source(table) == Some(column) {
+                found.push((name.clone(), item.name));
+            }
+        }
+    }
+    Ok(found)
+}
+
 /// Removes columns without a source, and sources that fill no column.
 pub fn without_gaps(linked: &mut LinkedTable) {
     linked.columns.retain(|column| !column.links.is_empty());

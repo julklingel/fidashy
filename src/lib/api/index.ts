@@ -1,5 +1,6 @@
 import { Channel } from '@tauri-apps/api/core';
 import { call } from './client.ts';
+import type { RowPlace } from './categories.ts';
 import type {
 	Analysis,
 	AppendPlan,
@@ -26,6 +27,7 @@ import type {
 	View
 } from './types.ts';
 
+export * from './categories.ts';
 export * from './dashboards.ts';
 export * from './filters.ts';
 export * from './types.ts';
@@ -83,5 +85,8 @@ export const browse = {
 	open: (query: Query) => call<View>('open_view', { query }),
 	fetchRows: (viewId: string, offset: number, limit: number) =>
 		call<Row[]>('fetch_rows', { viewId, offset, limit }),
+	/** Finds the stored row at a position of a view. */
+	locateRow: (viewId: string, position: number) =>
+		call<RowPlace>('locate_row', { viewId, position }),
 	close: (viewId: string) => call<void>('close_view', { viewId })
 };

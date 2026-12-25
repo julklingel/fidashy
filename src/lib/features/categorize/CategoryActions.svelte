@@ -1,0 +1,65 @@
+<script lang="ts">
+	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
+	import TagsIcon from '@lucide/svelte/icons/tags';
+	import type { Table } from '#lib/api/index.ts';
+	import { Button, buttonVariants } from '#lib/components/ui/button/index.ts';
+	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+	import { count } from '#lib/format.ts';
+	import CategoriesDialog from './CategoriesDialog.svelte';
+	import { useCategories } from './categories.svelte.ts';
+	import type { CategoryEditing } from './editing.svelte.ts';
+
+	interface Props {
+		table: Table;
+		editing: CategoryEditing;
+		/** Shows only the rows without a category. */
+		onshowopen: () => void;
+	}
+
+	/** Sets up the categories of a table and fills them in. */
+	let { table, editing, onshowopen }: Props = $props();
+
+	const categories = useCategories();
+	let configuring = $state(false);
+</script>
+
+{#if categories.covers(table)}
+	{#if editing.searching}
+		<span class="text-xs text-muted-foreground" role="status">Looking for similar rows…</span>
+	{:else if editing.open}
+		<span class="text-xs text-muted-foreground tabular-nums">
+			{count(editing.open, 'row')} without a category
+		</span>
+		<Button size="sm" disabled={editing.busy} onclick={() => editing.run()}>
+			<TagsIcon data-icon="inline-start" /> Categorize
+		</Button>
+	{/if}
+	<DropdownMenu.Root>
+		<DropdownMenu.Trigger class={buttonVariants({ variant: 'outline', size: 'sm' })}>
+			Categories <EllipsisIcon data-icon="inline-end" />
+		</DropdownMenu.Trigger>
+		<DropdownMenu.Content align="end" class="w-56">
+			<DropdownMenu.Group>
+				{#if !table.linked}
+					<DropdownMenu.Item onSelect={() => (configuring = true)}>
+						Edit categories…
+					</DropdownMenu.Item>
+				{/if}
+				<DropdownMenu.Item disabled={!editing.open} onSelect={onshowopen}>
+					Show rows without a category
+				</DropdownMenu.Item>
+				<DropdownMenu.Item disabled={editing.busy} onSelect={() => editing.clearAutomatic()}>
+					Remove automatic categories
+				</DropdownMenu.Item>
+			</DropdownMenu.Group>
+		</DropdownMenu.Content>
+	</DropdownMenu.Root>
+{:else if !table.linked}
+	<Button variant="outline" size="sm" onclick={() => (configuring = true)}>
+		<TagsIcon data-icon="inline-start" /> Add categories
+	</Button>
+{/if}
+
+{#if configuring}
+	<CategoriesDialog {table} onclose={() => (configuring = false)} />
+{/if}

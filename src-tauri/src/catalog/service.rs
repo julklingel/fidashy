@@ -4,6 +4,7 @@ use duckdb::{Connection, params};
 
 use super::model::{Column, NewTable, Position, SavedRows, Table, TablePosition};
 use crate::core::AppState;
+use crate::core::categories;
 use crate::core::charts;
 use crate::core::database::{self, parquet_source, quote};
 use crate::core::duplicates::RowIdentity;
@@ -83,6 +84,7 @@ pub fn rename_table(state: &AppState, from: &str, to: &str) -> AppResult<()> {
         [to, from],
     )?;
     charts::table_renamed(&transaction, from, to)?;
+    categories::table_renamed(&transaction, from, to)?;
     transaction.commit()?;
     Ok(())
 }
@@ -97,6 +99,7 @@ pub fn drop_table(state: &AppState, name: &str) -> AppResult<()> {
     } else {
         transaction.execute_batch(&format!("DROP TABLE main.{}", quote(name)))?;
         linked::sync(&transaction, name)?;
+        categories::delete(&transaction, name)?;
     }
     transaction.execute("DELETE FROM meta.table_positions WHERE table_name = ?", [name])?;
     transaction.commit()?;

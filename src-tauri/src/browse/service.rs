@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use duckdb::Connection;
+use duckdb::{Connection, OptionalExt};
 use uuid::Uuid;
 
 use super::model::*;
@@ -97,9 +97,7 @@ pub fn fetch(
     offset: u64,
     limit: u64,
 ) -> AppResult<Vec<Vec<Option<String>>>> {
-    let view = views
-        .with(|open| open.get(id).cloned())
-        .ok_or_else(|| AppError::NotFound("This view is closed.".into()))?;
+    let view = open_view(views, id)?;
     let end = offset + limit.min(MAX_PAGE);
     let width = view.segments.first().map_or(0, |segment| segment.source.values.len());
     let parts: Vec<_> = view
@@ -121,6 +119,32 @@ pub fn fetch(
         .query_map([], |row| (1..=width).map(|index| row.get(index)).collect())?
         .collect::<Result<Vec<_>, _>>()?;
     Ok(rows)
+}
+
+/// Finds the stored row at a position. Row ids last until the table is written anew.
+pub fn locate(state: &AppState, views: &Views, id: &str, position: u64) -> AppResult<RowPlace> {
+    let view = open_view(views, id)?;
+    let row: Option<u64> = match &view.order {
+        None => Some(position),
+        Some(order) => state
+            .db
+            .reader()?
+            .query_row(&format!("SELECT row FROM {order} WHERE rowid = ?"), [position], |row| {
+                row.get(0)
+            })
+            .optional()?,
+    };
+    row.and_then(|row| {
+        let segment = view.segments.iter().find(|s| s.first_id <= row && row < s.end_id)?;
+        Some(RowPlace { table: segment.source.table.clone(), row: row - segment.first_id })
+    })
+    .ok_or_else(|| AppError::NotFound("This row does not exist any more.".into()))
+}
+
+fn open_view(views: &Views, id: &str) -> AppResult<OpenView> {
+    views
+        .with(|open| open.get(id).cloned())
+        .ok_or_else(|| AppError::NotFound("This view is closed.".into()))
 }
 
 /// Selects what a segment adds to a page: the position, then all values as text.
@@ -361,6 +385,17 @@ mod tests {
             page(Some(("number", true)), &[], 998),
             (301_000, vec![300_001, 300_000, 299_999])
         );
+        let place = |sort, position| {
+            let query = Query { table: "both".into(), ..query(sort, &[]) };
+            let view = open(&state, &views, "main", &query).unwrap();
+            locate(&state, &views, &view.id, position).map(|place| (place.table, place.row))
+        };
+        assert_eq!(place(None, 299_999).unwrap(), ("t".into(), 299_999));
+        assert_eq!(place(None, 300_001).unwrap(), ("u".into(), 1));
+        assert_eq!(place(Some(("number", true)), 0).unwrap(), ("u".into(), 999));
+        assert!(place(None, 301_000).is_err());
+        assert!(place(Some(("number", true)), 301_000).is_err());
+
         let empty = ("label", Operator::IsEmpty, "");
         assert_eq!(page(None, &[empty], 29_999), (31_000, vec![299_990, 300_000, 300_001]));
 

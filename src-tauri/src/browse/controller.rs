@@ -1,6 +1,6 @@
 use tauri::State;
 
-use super::model::{Query, View};
+use super::model::{Query, RowPlace, View};
 use super::service::{self, Views};
 use crate::core::{AppState, error::AppResult, run_blocking};
 
@@ -27,6 +27,18 @@ pub async fn fetch_rows(
 ) -> AppResult<Vec<Vec<Option<String>>>> {
     let (state, views) = (state.inner().clone(), views.inner().clone());
     run_blocking(move || service::fetch(&state, &views, &view_id, offset, limit)).await
+}
+
+/// Finds the stored row at a position of a view.
+#[tauri::command]
+pub async fn locate_row(
+    state: State<'_, AppState>,
+    views: State<'_, Views>,
+    view_id: String,
+    position: u64,
+) -> AppResult<RowPlace> {
+    let (state, views) = (state.inner().clone(), views.inner().clone());
+    run_blocking(move || service::locate(&state, &views, &view_id, position)).await
 }
 
 #[tauri::command]

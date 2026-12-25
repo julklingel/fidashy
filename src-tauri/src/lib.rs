@@ -1,6 +1,7 @@
 mod analysis;
 mod browse;
 mod catalog;
+mod categorize;
 mod chart;
 mod core;
 mod dashboard;
@@ -68,6 +69,16 @@ pub fn run() {
             browse::controller::open_view,
             browse::controller::fetch_rows,
             browse::controller::close_view,
+            browse::controller::locate_row,
+            categorize::controller::list_categories,
+            categorize::controller::save_categories,
+            categorize::controller::count_open_rows,
+            categorize::controller::categorize_rows,
+            categorize::controller::clear_automatic_categories,
+            categorize::controller::assign_category,
+            categorize::controller::find_similar_rows,
+            categorize::controller::assign_similar_rows,
+            categorize::controller::remember_category,
             chart::controller::chart_data,
             filter::controller::check_filters,
             filter::controller::filter_choices,

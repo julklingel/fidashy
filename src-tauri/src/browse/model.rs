@@ -18,6 +18,14 @@ pub struct Sort {
     pub descending: bool,
 }
 
+/// Where a row is stored. For a linked table, that is one of its sources.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RowPlace {
+    pub table: String,
+    pub row: u64,
+}
+
 /// An opened query. Rows are fetched by position with its id.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

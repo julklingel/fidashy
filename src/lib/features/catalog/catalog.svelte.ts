@@ -25,6 +25,15 @@ export class Catalog {
 		}
 	}
 
+	/**
+	 * Call it after values changed, but neither the tables nor their rows. Charts and other windows
+	 * then read them again, while an open table can stay where it is.
+	 */
+	valuesChanged() {
+		this.tables = [...this.tables];
+		this.version += 1;
+	}
+
 	async rename(from: string, to: string) {
 		await catalog.rename(from, to);
 		await this.refresh();

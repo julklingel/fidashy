@@ -53,19 +53,20 @@ Each feature is a module with the same parts:
 - `service.rs` has the logic and its tests. It knows nothing about Tauri.
 - `model.rs` has the types that cross the boundary to the interface.
 
-| Module      | Job                                                                                                |
-| ----------- | -------------------------------------------------------------------------------------------------- |
-| `core`      | Database, staging, column types, key matching, duplicates, filters, linked tables. No feature code |
-| `analysis`  | Reads a CSV file and finds its layout and column types                                             |
-| `merge`     | Suggests and runs a merge of several files                                                         |
-| `enrich`    | Appends all or only new rows to a table, or matches rows on a key                                  |
-| `filter`    | Checks filters and finds values to choose from                                                     |
-| `catalog`   | Lists, creates, renames, deletes and positions tables                                              |
-| `structure` | Deletes columns and changes their type                                                             |
-| `link`      | Creates linked tables and changes their links                                                      |
-| `browse`    | Serves pages of rows, sorted and filtered                                                          |
-| `chart`     | Turns a table into the few points that a chart draws                                               |
-| `dashboard` | Stores dashboards, their charts and where the cards are                                            |
+| Module       | Job                                                                                                |
+| ------------ | -------------------------------------------------------------------------------------------------- |
+| `core`       | Database, staging, column types, key matching, duplicates, filters, linked tables. No feature code |
+| `analysis`   | Reads a CSV file and finds its layout and column types                                             |
+| `merge`      | Suggests and runs a merge of several files                                                         |
+| `enrich`     | Appends all or only new rows to a table, or matches rows on a key                                  |
+| `filter`     | Checks filters and finds values to choose from                                                     |
+| `catalog`    | Lists, creates, renames, deletes and positions tables                                              |
+| `structure`  | Deletes columns and changes their type                                                             |
+| `link`       | Creates linked tables and changes their links                                                      |
+| `browse`     | Serves pages of rows, sorted and filtered                                                          |
+| `chart`      | Turns a table into the few points that a chart draws                                               |
+| `dashboard`  | Stores dashboards, their charts and where the cards are                                            |
+| `categorize` | Lists of categories, and which rows are in them                                                    |
 
 Features may use `core`, but not each other.
 
@@ -110,6 +111,24 @@ source appear at once and nothing has to be copied.
   one narrows the rows of those before it. They are not stored in the database.
 - `features/chart` draws a chart and has its form. `features/dashboard` only arranges cards, and
   `grid.ts` has the rules for that without any interface code.
+
+### Categories
+
+- The result is stored in three ordinary text columns of the table: category, subcategory and who chose
+  them. Filters, charts and linked tables need no code for them. `core/categories.rs` knows which
+  columns these are, and follows renamed and deleted tables and columns.
+- They are text and not lists, because DuckDB moves a row to the end of the table when it changes a
+  list. Row ids stay the same when text changes, so open views stay valid.
+- `categorize/pattern.rs` turns the columns that describe a row into a pattern without dates, months and
+  long numbers. Rows with the same pattern are of the same kind.
+- `categories.memory` has what the user decided for a pattern. A run only fills in rows without a
+  category. Nothing changes a row that is marked as `You`, except the user.
+- After a choice, the interface asks for rows of the same and of similar kinds (`find_similar`) and
+  changes the ones that the user ticks. Two kinds are similar if they share words, and rare words count
+  more.
+- Renaming a category updates the rows of all tables with that list and the filters that use it.
+- Changes of values call `catalog.valuesChanged()` instead of `catalog.refresh()`. Charts update as
+  well, but the open table keeps its place.
 
 ### Frontend: `src/lib`
 
