@@ -1,0 +1,274 @@
+//! Decides how the values of a column are spread over the x axis, so that there are never more
+//! points than a chart can show.
+
+use duckdb::Connection;
+
+use super::model::AxisKind;
+use crate::core::charts::{ChartKind, ChartSpec, Grain};
+use crate::core::columns::ColumnType;
+use crate::core::database::{TableColumn, quote};
+use crate::core::error::AppResult;
+
+/// Slices of a pie, and categories of the other charts. The rest becomes “Other”. There are as many
+/// colors that people with color blindness can tell apart.
+pub const MAX_PARTS: usize = 7;
+const MAX_NAMES: usize = 30;
+
+const GRAINS: [Grain; 9] = [
+    Grain::Minute,
+    Grain::Hour,
+    Grain::Day,
+    Grain::Week,
+    Grain::Month,
+    Grain::Quarter,
+    Grain::Year,
+    Grain::Decade,
+    Grain::Century,
+];
+
+impl Grain {
+    /// Name in `date_trunc`.
+    fn sql(self) -> &'static str {
+        match self {
+            Self::Minute => "minute",
+            Self::Hour => "hour",
+            Self::Day => "day",
+            Self::Week => "week",
+            Self::Month => "month",
+            Self::Quarter => "quarter",
+            Self::Year => "year",
+            Self::Decade => "decade",
+            Self::Century => "century",
+        }
+    }
+
+    fn interval(self) -> &'static str {
+        match self {
+            Self::Minute => "1 minute",
+            Self::Hour => "1 hour",
+            Self::Day => "1 day",
+            Self::Week => "7 days",
+            Self::Month => "1 month",
+            Self::Quarter => "3 months",
+            Self::Year => "1 year",
+            Self::Decade => "10 years",
+            Self::Century => "100 years",
+        }
+    }
+
+    fn seconds(self) -> f64 {
+        const DAY: f64 = 86_400.0;
+        match self {
+            Self::Minute => 60.0,
+            Self::Hour => 3_600.0,
+            Self::Day => DAY,
+            Self::Week => 7.0 * DAY,
+            Self::Month => 30.4 * DAY,
+            Self::Quarter => 91.3 * DAY,
+            Self::Year => 365.2 * DAY,
+            Self::Decade => 3_652.0 * DAY,
+            Self::Century => 36_524.0 * DAY,
+        }
+    }
+}
+
+/// How many points fit on the x axis.
+struct Limits {
+    numbers: usize,
+    ranges: usize,
+    /// When Fidashy chooses how to group dates.
+    times: usize,
+    /// When the user chooses.
+    chosen_times: usize,
+}
+
+impl Limits {
+    fn of(kind: ChartKind) -> Self {
+        match kind {
+            ChartKind::Bar => Self { numbers: 60, ranges: 30, times: 60, chosen_times: 200 },
+            ChartKind::Line => Self { numbers: 500, ranges: 200, times: 400, chosen_times: 2_000 },
+            ChartKind::Pie => {
+                Self { numbers: 0, ranges: 0, times: MAX_PARTS, chosen_times: MAX_PARTS }
+            }
+        }
+    }
+}
+
+pub struct Axis {
+    pub kind: AxisKind,
+    /// SQL that turns a row into its place on the axis. `NULL` is a place of its own for names.
+    pub key: String,
+    /// SQL for the rows that have a place.
+    pub condition: String,
+    /// The most places that are shown, by size. Other axes are limited by their steps.
+    pub max_places: Option<usize>,
+    /// All places in order, also those without rows. Missing if only places with rows are shown.
+    pub places: Option<Vec<String>>,
+    pub skipped_rows: u64,
+}
+
+impl Axis {
+    pub fn of(connection: &Connection, spec: &ChartSpec, column: &TableColumn) -> AppResult<Self> {
+        match column.kind {
+            ColumnType::Date | ColumnType::Timestamp => time(connection, spec, column),
+            ColumnType::Integer | ColumnType::Decimal if spec.kind != ChartKind::Pie => {
+                numbers(connection, spec, column)
+            }
+            _ => Ok(names(spec, column)),
+        }
+    }
+
+    /// The value of a place as the interface gets it.
+    pub fn label(&self, key: String) -> String {
+        match self.kind {
+            AxisKind::Ranges { step } => {
+                let index: f64 = key.parse().unwrap_or_default();
+                // Dividing by a whole number avoids 0.30000000000000004.
+                let value = if step < 1.0 { index / (1.0 / step).round() } else { index * step };
+                // Adding zero turns “-0” into “0”.
+                (value + 0.0).to_string()
+            }
+            _ => key,
+        }
+    }
+}
+
+fn names(spec: &ChartSpec, column: &TableColumn) -> Axis {
+    let max = if spec.kind == ChartKind::Pie { MAX_PARTS } else { MAX_NAMES };
+    Axis {
+        kind: AxisKind::Names,
+        key: name_key(column),
+        condition: "true".into(),
+        max_places: Some(max),
+        places: None,
+        skipped_rows: 0,
+    }
+}
+
+/// Text without content counts as empty.
+pub fn name_key(column: &TableColumn) -> String {
+    format!("nullif(CAST({} AS VARCHAR), '')", quote(&column.name))
+}
+
+fn numbers(connection: &Connection, spec: &ChartSpec, column: &TableColumn) -> AppResult<Axis> {
+    let limits = Limits::of(spec.kind);
+    let table = quote(&spec.table);
+    let name = quote(&column.name);
+    let value = format!("CAST({name} AS DOUBLE)");
+    let condition = format!("isfinite({value})");
+    let extent = Extent::read(connection, &table, &value, &condition)?;
+
+    let places: usize = connection.query_row(
+        &format!(
+            "SELECT count(*) FROM
+             (SELECT DISTINCT {name} FROM main.{table} WHERE {condition} LIMIT {})",
+            limits.numbers + 1
+        ),
+        [],
+        |row| row.get(0),
+    )?;
+    let axis = |kind, key, places| Axis {
+        kind,
+        key,
+        condition: condition.clone(),
+        max_places: None,
+        places,
+        skipped_rows: extent.skipped_rows,
+    };
+    if places <= limits.numbers {
+        return Ok(axis(AxisKind::Numbers, name, None));
+    }
+
+    let step = range_step((extent.max - extent.min) / limits.ranges as f64);
+    let (first, last) = ((extent.min / step).floor(), (extent.max / step).floor());
+    let indexes = (0..=(last - first) as usize).map(|i| (first + i as f64).to_string()).collect();
+    let key = format!("floor({value} / {step:?})");
+    Ok(axis(AxisKind::Ranges { step }, key, Some(indexes)))
+}
+
+/// The next larger step that is easy to read: 1, 2 or 5 with any number of zeros.
+fn range_step(raw: f64) -> f64 {
+    let magnitude = raw.log10().floor() as i32;
+    let scaled = raw / 10f64.powi(magnitude);
+    let digit = [1.0, 2.0, 5.0].into_iter().find(|digit| scaled <= *digit).unwrap_or(10.0);
+    // Dividing gives exactly 0.2, while multiplying with 0.1 may not.
+    if magnitude < 0 { digit / 10f64.powi(-magnitude) } else { digit * 10f64.powi(magnitude) }
+}
+
+fn time(connection: &Connection, spec: &ChartSpec, column: &TableColumn) -> AppResult<Axis> {
+    let limits = Limits::of(spec.kind);
+    let table = quote(&spec.table);
+    let name = quote(&column.name);
+    let condition = format!("isfinite({name})");
+    let extent = Extent::read(connection, &table, &format!("epoch({name})"), &condition)?;
+
+    let finest = if column.kind == ColumnType::Date { Grain::Day } else { Grain::Minute };
+    let wanted = spec.grain.unwrap_or(finest).max(finest);
+    let limit = if spec.grain.is_some() { limits.chosen_times } else { limits.times };
+    // A span can touch one more month than it is long. The rest may only be too many centuries.
+    let grain = GRAINS
+        .into_iter()
+        .filter(|grain| *grain >= wanted)
+        .find(|grain| (extent.max - extent.min) / grain.seconds() + 1.0 < limit as f64)
+        .unwrap_or(Grain::Century);
+
+    let bucket = |value: &str| format!("date_trunc('{}', CAST({value} AS TIMESTAMP))", grain.sql());
+    let text = |value: &str| format!("strftime({value}, '%Y-%m-%dT%H:%M:%S')");
+    let places = connection
+        .prepare(&format!(
+            "SELECT {} FROM (
+                 SELECT unnest(generate_series({}, {}, INTERVAL '{}')) AS place
+                 FROM (SELECT min({name}) AS first, max({name}) AS last
+                       FROM main.{table} WHERE {condition})
+             ) ORDER BY place",
+            text("place"),
+            bucket("first"),
+            bucket("last"),
+            grain.interval(),
+        ))?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    Ok(Axis {
+        kind: AxisKind::Time { grain },
+        key: text(&bucket(&name)),
+        condition,
+        max_places: None,
+        places: Some(places),
+        skipped_rows: extent.skipped_rows,
+    })
+}
+
+struct Extent {
+    min: f64,
+    max: f64,
+    skipped_rows: u64,
+}
+
+impl Extent {
+    fn read(connection: &Connection, table: &str, value: &str, usable: &str) -> AppResult<Self> {
+        // `coalesce`, because empty cells are neither usable nor unusable for SQL.
+        let sql = format!(
+            "SELECT coalesce(min({value}) FILTER ({usable}), 0),
+                 coalesce(max({value}) FILTER ({usable}), 0),
+                 count(*) FILTER (NOT coalesce({usable}, false))
+             FROM main.{table}"
+        );
+        Ok(connection.query_row(&sql, [], |row| {
+            Ok(Self { min: row.get(0)?, max: row.get(1)?, skipped_rows: row.get(2)? })
+        })?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn steps_are_easy_to_read() {
+        assert_eq!(range_step(1.0), 1.0);
+        assert_eq!(range_step(3.3), 5.0);
+        assert_eq!(range_step(812.0), 1_000.0);
+        assert_eq!(range_step(0.013), 0.02);
+        assert_eq!(range_step(0.07), 0.1);
+    }
+}

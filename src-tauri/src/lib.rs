@@ -1,7 +1,9 @@
 mod analysis;
 mod browse;
 mod catalog;
+mod chart;
 mod core;
+mod dashboard;
 mod enrich;
 mod merge;
 
@@ -50,6 +52,16 @@ pub fn run() {
             browse::controller::open_view,
             browse::controller::fetch_rows,
             browse::controller::close_view,
+            chart::controller::chart_data,
+            dashboard::controller::list_dashboards,
+            dashboard::controller::create_dashboard,
+            dashboard::controller::rename_dashboard,
+            dashboard::controller::delete_dashboard,
+            dashboard::controller::list_charts,
+            dashboard::controller::create_chart,
+            dashboard::controller::update_chart,
+            dashboard::controller::delete_chart,
+            dashboard::controller::place_charts,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

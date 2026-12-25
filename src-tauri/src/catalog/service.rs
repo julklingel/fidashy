@@ -2,6 +2,7 @@ use duckdb::Connection;
 
 use super::model::{Column, NewTable, SavedRows, Table};
 use crate::core::AppState;
+use crate::core::charts;
 use crate::core::database::{self, parquet_source, quote};
 use crate::core::duplicates::RowIdentity;
 use crate::core::error::{AppError, AppResult};
@@ -55,7 +56,7 @@ pub fn create_table(state: &AppState, table: &NewTable) -> AppResult<SavedRows> 
 }
 
 pub fn rename_table(state: &AppState, from: &str, to: &str) -> AppResult<()> {
-    let connection = state.db.writer();
+    let mut connection = state.db.writer();
     if from == to.trim() {
         return Ok(());
     }
@@ -65,11 +66,14 @@ pub fn rename_table(state: &AppState, from: &str, to: &str) -> AppResult<()> {
     } else {
         available_name(&connection, to)?
     };
-    connection.execute_batch(&format!(
+    let transaction = connection.transaction()?;
+    transaction.execute_batch(&format!(
         "ALTER TABLE main.{} RENAME TO {}",
         quote(from),
         quote(to)
     ))?;
+    charts::table_renamed(&transaction, from, to)?;
+    transaction.commit()?;
     Ok(())
 }
 

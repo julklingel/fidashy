@@ -50,6 +50,7 @@ impl Database {
     pub fn open(path: &Path) -> AppResult<Self> {
         let root = Connection::open(path)?;
         root.execute_batch(&format!("ATTACH ':memory:' AS {SCRATCH}"))?;
+        root.execute_batch(include_str!("dashboards.sql"))?;
         let writer = root.try_clone()?;
         Ok(Self { root: Mutex::new(root), writer: Mutex::new(writer) })
     }
@@ -108,6 +109,13 @@ pub fn table_columns(connection: &Connection, table: &str) -> AppResult<Vec<Tabl
         return Err(AppError::NotFound(format!("The table “{table}” does not exist.")));
     }
     Ok(columns)
+}
+
+pub fn find_column<'a>(columns: &'a [TableColumn], name: &str) -> AppResult<&'a TableColumn> {
+    columns
+        .iter()
+        .find(|column| column.name == name)
+        .ok_or_else(|| AppError::NotFound(format!("The table has no column “{name}”.")))
 }
 
 pub fn row_count(connection: &Connection, table: &str) -> AppResult<u64> {

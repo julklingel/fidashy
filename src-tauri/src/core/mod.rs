@@ -1,5 +1,6 @@
 //! Building blocks shared by every feature. Nothing in here knows about a specific feature.
 
+pub mod charts;
 pub mod columns;
 pub mod database;
 pub mod duplicates;
