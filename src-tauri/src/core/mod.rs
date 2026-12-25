@@ -14,6 +14,7 @@ pub mod frame;
 pub mod layout;
 pub mod linked;
 pub mod matching;
+pub mod samples;
 pub mod staging;
 
 use std::sync::Arc;

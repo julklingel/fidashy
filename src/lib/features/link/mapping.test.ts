@@ -3,6 +3,7 @@ import type { Table } from '#lib/api/index.ts';
 import {
 	addSource,
 	assign,
+	combine,
 	emptyMapping,
 	fromDefinition,
 	problemOf,
@@ -66,6 +67,19 @@ describe('mapping columns', () => {
 			['Item ID', { north: 'Item ID', south: 'item_id' }],
 			['bonus', { south: 'bonus' }]
 		]);
+	});
+
+	it('combines two mappings unless they share a table', () => {
+		const [item, cost, price, bonus] = both.map(({ id }) => id) as [string, string, string, string];
+		const combined = combine(both, price, cost);
+		expect(show(combined)).toEqual([
+			['Item ID', { north: 'Item ID', south: 'item_id' }],
+			['cost', { north: 'cost', south: 'price' }],
+			['bonus', { south: 'bonus' }]
+		]);
+		expect(combine(combined, bonus, cost)).toBe(combined);
+		expect(combine(combined, price, item)).toBe(combined);
+		expect(combine(combined, cost, cost)).toBe(combined);
 	});
 
 	it('survives being saved and opened again', () => {

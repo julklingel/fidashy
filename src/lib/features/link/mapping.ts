@@ -67,6 +67,20 @@ export function assign(mappings: Mapping[], id: string, table: string, column: s
 	});
 }
 
+/** Lets one mapping take over the source columns of another one, which then disappears. */
+export function combine(mappings: Mapping[], from: string, into: string): Mapping[] {
+	const taken = mappings.find(({ id }) => id === from);
+	const target = mappings.find(({ id }) => id === into);
+	if (!taken || !target || taken === target) return mappings;
+	// The user may have filled one of them in the meantime.
+	if (Object.keys(taken.sources).some((table) => table in target.sources)) return mappings;
+	return mappings
+		.filter((mapping) => mapping !== taken)
+		.map((mapping) =>
+			mapping === target ? { ...target, sources: { ...target.sources, ...taken.sources } } : mapping
+		);
+}
+
 /** Drops rows that were added but never filled in. */
 export const withoutBlank = (mappings: Mapping[]) =>
 	mappings.filter((mapping) => mapping.name.trim() !== '' || isFilled(mapping));

@@ -57,6 +57,11 @@ export class FormulaDraft {
 		);
 	}
 
+	/** Lets the AI model write the formula. Returns `null` if it was stopped. */
+	suggest(wish: string): Promise<string | null> {
+		return calculate.suggest(this.#described(), wish);
+	}
+
 	/** Returns the name of the column. */
 	save(): Promise<string> {
 		return calculate.save(this.#described());

@@ -6,8 +6,9 @@ use crate::core::error::AppResult;
 
 /// Picks one of several options for a text. Tests have one that needs no model.
 pub trait Judge {
-    /// Sets the options of all questions that follow.
-    fn choose_from(&mut self, options: &[String]) -> AppResult<()>;
+    /// Sets the options of all questions that follow. `task` says what to choose, and comes right
+    /// before the list.
+    fn choose_from(&mut self, task: &str, options: &[String]) -> AppResult<()>;
 
     /// Returns for each question how likely each option is. The last number is for “none of them”.
     fn ask(&mut self, questions: &[Question]) -> AppResult<Vec<Vec<f32>>>;
@@ -40,7 +41,7 @@ pub struct Example {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Request {
-    Options(Vec<String>),
+    Options { task: String, options: Vec<String> },
     Questions(Vec<Question>),
     Write { request: String, grammar: String },
 }

@@ -2,8 +2,9 @@ use tauri::State;
 
 use super::{
     model::{CalculatedColumn, FormulaCheck},
-    service,
+    service, suggest,
 };
+use crate::ai::{Ai, Helper};
 use crate::core::formula::{FUNCTIONS, Function};
 use crate::core::{AppState, error::AppResult, run_blocking};
 
@@ -21,6 +22,25 @@ pub async fn check_formula(
 ) -> AppResult<FormulaCheck> {
     let state = state.inner().clone();
     run_blocking(move || service::check(&state, &column)).await
+}
+
+/// Lets the AI model write the formula that the user described. Nothing is stored. Returns nothing if
+/// `stop_ai` ended it.
+#[tauri::command]
+pub async fn suggest_formula(
+    state: State<'_, AppState>,
+    ai: State<'_, Ai>,
+    column: CalculatedColumn,
+    wish: String,
+) -> AppResult<Option<String>> {
+    let (state, ai) = (state.inner().clone(), ai.inner().clone());
+    run_blocking(move || {
+        let model = ai.installed()?;
+        ai.run(|task| {
+            suggest::suggest(&state, &column, &wish, task, || Helper::start(&model, task))
+        })
+    })
+    .await
 }
 
 /// Adds a calculated column or changes one. Returns its name.

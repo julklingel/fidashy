@@ -4,6 +4,7 @@ import type { RowPlace } from './categories.ts';
 import type {
 	Analysis,
 	AppendPlan,
+	ColumnMatch,
 	ColumnPlace,
 	Dataset,
 	DuplicateCheck,
@@ -77,7 +78,12 @@ export const link = {
 	create: (name: string, definition: LinkedTable) =>
 		call<string>('create_linked_table', { name, definition }),
 	update: (name: string, definition: LinkedTable) =>
-		call<void>('update_linked_table', { name, definition })
+		call<void>('update_linked_table', { name, definition }),
+	/**
+	 * Lets the AI model find columns with different names that belong together. Returns `null` if it
+	 * was stopped.
+	 */
+	suggest: (definition: LinkedTable) => call<ColumnMatch[] | null>('suggest_links', { definition })
 };
 
 export const structure = {

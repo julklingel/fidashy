@@ -7,7 +7,7 @@
 	import { useAi } from './ai.svelte.ts';
 	import { formatMemory } from './describe.ts';
 
-	/** Downloads and removes the AI model. It opens itself when `ai.configuring` is set. */
+	/** Downloads and removes the AI model. Mount it while `ai.configuring` is set. */
 	const ai = useAi();
 	const { status, download } = $derived(ai);
 
@@ -17,10 +17,10 @@
 <Dialog.Root bind:open={ai.configuring}>
 	<Dialog.Content class="sm:max-w-md">
 		<Dialog.Header>
-			<Dialog.Title>AI for categories</Dialog.Title>
+			<Dialog.Title>AI model</Dialog.Title>
 			<Dialog.Description>
-				An AI model suggests categories and sorts rows that Fidashy does not know yet. It runs on
-				this computer, and your data never leaves it.
+				It suggests categories, sorts rows, writes formulas from your description, and finds columns
+				that belong together. It runs on this computer, and your data never leaves it.
 			</Dialog.Description>
 		</Dialog.Header>
 		{#if status}

@@ -32,6 +32,8 @@ pub enum Group {
 }
 
 const ANY: usize = usize::MAX;
+/// What `DATEDIFF` can count.
+pub(super) const UNITS: [&str; 7] = ["SECOND", "MINUTE", "HOUR", "DAY", "MONTH", "QUARTER", "YEAR"];
 
 pub const FUNCTIONS: &[Function] = &[
     Function {
@@ -135,7 +137,13 @@ pub const FUNCTIONS: &[Function] = &[
         arguments: (2, 2),
         build: |c, a| {
             let number = c.number(&a[0], "ROUND")?.of(Decimal);
-            Ok(Value::new(format!("round({number}, {})", small(c, &a[1], "ROUND")?), Decimal))
+            let places = small(c, &a[1], "ROUND")?;
+            // A result such as 2.975 is stored as a tiny bit less, and would be rounded down. Power
+            // BI rounds it up. Large numbers have no digits left for this correction.
+            let correction = format!(
+                "CASE WHEN abs({number}) < 1e12 / pow(10, {places}) THEN 1 + 1e-15 ELSE 1 END"
+            );
+            Ok(Value::new(format!("round({number} * {correction}, {places})"), Decimal))
         },
     },
     Function {
@@ -401,8 +409,6 @@ pub const FUNCTIONS: &[Function] = &[
         description: "The time between two dates in SECOND, MINUTE, HOUR, DAY, MONTH, QUARTER or YEAR.",
         arguments: (3, 3),
         build: |c, a| {
-            const UNITS: [&str; 7] =
-                ["SECOND", "MINUTE", "HOUR", "DAY", "MONTH", "QUARTER", "YEAR"];
             let unit = match &a[2] {
                 Expr::Name(name) => UNITS.iter().find(|unit| unit.eq_ignore_ascii_case(name)),
                 _ => None,

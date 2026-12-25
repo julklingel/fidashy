@@ -25,7 +25,8 @@
 
 	const catalog = useCatalog();
 	const categories = provideCategories(new Categories());
-	void provideAi(new Ai(() => catalog.valuesChanged())).refresh();
+	const ai = provideAi(new Ai(() => catalog.valuesChanged()));
+	void ai.refresh();
 	const session = provideImportSession(new ImportSession(catalog));
 	const loading = catalog.refresh();
 
@@ -70,5 +71,6 @@
 			</div>
 		{/if}
 	</main>
-	<ModelDialog />
+	<!-- Mounted when it opens, so that it is on top of the form that needs the model. -->
+	{#if ai.configuring}<ModelDialog />{/if}
 </Sidebar.Provider>

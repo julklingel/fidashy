@@ -7,6 +7,7 @@
 
 mod compiler;
 mod functions;
+mod grammar;
 mod lexer;
 mod parser;
 
@@ -16,6 +17,7 @@ use super::error::{AppError, AppResult};
 use lexer::{Token, TokenKind};
 
 pub use functions::{FUNCTIONS, Function};
+pub use grammar::grammar;
 
 /// Longer formulas could overwhelm the database.
 const MAX_LENGTH: usize = 5_000;
@@ -214,6 +216,160 @@ mod tests {
         fails("  ", "Enter");
         fails(&"(".repeat(100), "nested");
         fails(&"1+".repeat(2_600), "too long");
+    }
+
+    #[test]
+    fn compares_numbers_text_and_dates() {
+        check("[amount] > 10", Boolean, ["false", "true", "false"]);
+        check("[amount] >= 10", Boolean, ["true", "true", "false"]);
+        check("[amount] < 20", Boolean, ["true", "false", "true"]);
+        check("[amount] <= [price] * 4", Boolean, ["true", "false", "true"]);
+        check("[amount] <> 10", Boolean, ["false", "true", "true"]);
+        check(r#"[direction] = "Out""#, Boolean, ["true", "false", "false"]);
+        check(r#"[direction] <> "out""#, Boolean, ["false", "true", "true"]);
+        check(r#"[direction] < "n""#, Boolean, ["false", "true", "true"]);
+        check("[day] >= DATE(2024, 1, 1)", Boolean, ["true", "false", "false"]);
+        check("[day] = DATE(2023, 12, 24)", Boolean, ["false", "true", "false"]);
+        check("[paid] = TRUE()", Boolean, ["true", "false", "false"]);
+        check(r#"[direction] IN {"in", "FEE"}"#, Boolean, ["false", "true", "false"]);
+        check("NOT [amount] IN {10, 30}", Boolean, ["false", "true", "true"]);
+    }
+
+    #[test]
+    fn combines_conditions() {
+        check(r#"[paid] && [amount] < 20"#, Boolean, ["true", "false", "false"]);
+        check(r#"[paid] || [amount] = 20"#, Boolean, ["true", "true", "false"]);
+        check("NOT ([paid] || [amount] = 20)", Boolean, ["false", "false", "true"]);
+        // `&&` binds stronger than `||`.
+        check("TRUE || FALSE && FALSE", Boolean, ["true"; 3]);
+        check("(TRUE || FALSE) && FALSE", Boolean, ["false"; 3]);
+        check("AND([paid], NOT(ISBLANK([note])))", Boolean, ["true", "false", "false"]);
+        check("OR(ISBLANK([note]), [paid])", Boolean, ["true", "false", "true"]);
+    }
+
+    #[test]
+    fn chains_conditions() {
+        let nested = r#"IF([amount] >= 20, "large", IF([amount] >= 10, "medium",
+            IF(ISBLANK([amount]), "unknown", "small")))"#;
+        check(nested, Text, ["medium", "large", "unknown"]);
+        let switch = r#"SWITCH(TRUE(), [amount] >= 20, "large", [amount] >= 10, "medium",
+            ISBLANK([amount]), "unknown", "small")"#;
+        check(switch, Text, ["medium", "large", "unknown"]);
+        // Whole numbers and decimals mix, and a missing last value is empty.
+        check("SWITCH([amount], 10, 1, 20, [price])", Decimal, ["1.0", "-1.25", "∅"]);
+        check("SWITCH([amount], 10, [day], BLANK())", Date, ["2024-01-31", "∅", "∅"]);
+        check(
+            r#"IF([direction] = "OUT" && [paid], [amount] * -1,
+                IF([direction] = "IN" || [paid], [amount] * [price], 0))"#,
+            Decimal,
+            ["-10.0", "-25.0", "0.0"],
+        );
+        fails(r#"SWITCH([amount], 10, 1, 20, "many")"#, "SWITCH");
+        fails(r#"IF([amount] > 1, "a", IF([amount] > 0, 1, 2))"#, "IF");
+    }
+
+    #[test]
+    fn calculates_with_numbers() {
+        check("ABS([price])", Decimal, ["2.5", "1.25", "∅"]);
+        check("SIGN([price])", Integer, ["1", "-1", "∅"]);
+        check("SIGN([amount] - 10)", Integer, ["0", "1", "-1"]);
+        check("INT([price])", Integer, ["2", "-2", "∅"]);
+        check("ROUND([price] * 1.01, 1)", Decimal, ["2.5", "-1.3", "∅"]);
+        check("ROUND([amount] * 12, -2)", Decimal, ["100.0", "200.0", "∅"]);
+        check("DIVIDE([amount], 4)", Decimal, ["2.5", "5.0", "∅"]);
+        check("DIVIDE(1, [amount] - 10, -1)", Decimal, ["-1.0", "0.1", "-0.1"]);
+        check("DIVIDE([amount], [amount] - 10)", Decimal, ["∅", "2.0", "∅"]);
+        check("POWER([amount], 2)", Decimal, ["100.0", "400.0", "∅"]);
+        check("MOD([amount], 0)", Integer, ["∅"; 3]);
+        check("MOD([price], 1)", Decimal, ["0.5", "0.75", "∅"]);
+        check("COALESCE([price], [amount], 0)", Decimal, ["2.5", "-1.25", "0.0"]);
+        check("+[amount] - -[amount]", Integer, ["20", "40", "∅"]);
+        check("1e3 + .5", Decimal, ["1000.5"; 3]);
+        // The usual way to add tax, and to take it out again.
+        check("ROUND([price] * (1 + 19 / 100), 2)", Decimal, ["2.98", "-1.49", "∅"]);
+        check("ROUND([amount] / 1.19, 2)", Decimal, ["8.4", "16.81", "∅"]);
+        // Halves are rounded away from zero, also where the computer stores them inexactly.
+        check("ROUND([price] * 1.19, 2)", Decimal, ["2.98", "-1.49", "∅"]);
+        check("ROUND(-1.005, 2)", Decimal, ["-1.01"; 3]);
+        check("ROUND(2.4749, 2)", Decimal, ["2.47"; 3]);
+        check("ROUND(123456789012345, 2)", Decimal, ["123456789012345.0"; 3]);
+    }
+
+    #[test]
+    fn changes_text() {
+        check("CONCATENATE([direction], [amount])", Text, ["OUT10", "in20", ""]);
+        check(r#"[direction] & " " & YEAR([day])"#, Text, ["OUT 2024", "in 2023", " "]);
+        check(r#"CONTAINSSTRING([note], "AN")"#, Boolean, ["false", "true", "false"]);
+        check(r#"SUBSTITUTE([note], ".", ",")"#, Text, ["1,5", "many", "∅"]);
+        check(r#"VALUE(SUBSTITUTE("1.234,5", ".", ""))"#, Decimal, ["∅"; 3]);
+        check(
+            r#"VALUE(SUBSTITUTE(SUBSTITUTE("1.234,5", ".", ""), ",", "."))"#,
+            Decimal,
+            ["1234.5"; 3],
+        );
+        check("LEFT([note], 2)", Text, ["1.", "ma", "∅"]);
+        check("LEFT([note])", Text, ["1", "m", "∅"]);
+        check("RIGHT([note], 2)", Text, [".5", "ny", "∅"]);
+        check("LEFT([note], -1)", Text, ["", "", "∅"]);
+        check("RIGHT([note], 99)", Text, ["1.5", "many", "∅"]);
+        check("MID([note], 9, 1)", Text, ["", "", "∅"]);
+        check("LEN([direction])", Integer, ["3", "2", "0"]);
+        check("UPPER([direction]) & LOWER([direction])", Text, ["OUTout", "INin", ""]);
+        check(r#"TRIM("  a   b ")"#, Text, ["a b"; 3]);
+        check(r#""say ""hi""""#, Text, [r#"say "hi""#; 3]);
+        check(r#"UPPER("Köln") & LEN("Köln")"#, Text, ["KÖLN4"; 3]);
+    }
+
+    #[test]
+    fn calculates_with_dates() {
+        check("YEAR([day]) * 100 + MONTH([day])", Integer, ["202401", "202312", "∅"]);
+        check("DAY([day])", Integer, ["31", "24", "∅"]);
+        check("QUARTER([day])", Integer, ["1", "4", "∅"]);
+        // The 31st of January 2024 was a Wednesday, and the 24th of December 2023 a Sunday.
+        check("WEEKDAY([day])", Integer, ["4", "1", "∅"]);
+        check("WEEKDAY([day], 3)", Integer, ["2", "6", "∅"]);
+        check("[day] - 31", Date, ["2023-12-31", "2023-11-23", "∅"]);
+        check("DATE(2023, 14, 1)", Date, ["2024-02-01"; 3]);
+        // The last day of the month.
+        let last_day = "DATE(YEAR([day]), MONTH([day]) + 1, 1) - 1";
+        check(last_day, Date, ["2024-01-31", "2023-12-31", "∅"]);
+        check("DATEDIFF([day], DATE(2024, 1, 1), DAY)", Integer, ["-30", "8", "∅"]);
+        check("DATEDIFF([day], DATE(2024, 1, 1), year)", Integer, ["0", "1", "∅"]);
+        check("DATEDIFF([day], [day] + 1, HOUR)", Integer, ["24", "24", "∅"]);
+        fails("DATEDIFF([day], [day], WEEKS)", "DATEDIFF ends");
+        fails("WEEKDAY([day], 7)", "WEEKDAY");
+        fails("YEAR([direction])", "YEAR");
+    }
+
+    #[test]
+    fn ranks_operators_like_dax() {
+        check("2 * 3 ^ 2", Decimal, ["18.0"; 3]);
+        check("8 / 2 / 2", Decimal, ["2.0"; 3]);
+        check("2 ^ 3 ^ 2", Decimal, ["64.0"; 3]);
+        check("1 + 2 & 3 * 4", Text, ["312"; 3]);
+        check(r#""a" & "b" = "AB""#, Boolean, ["true"; 3]);
+        check("-(1 + 2) * 2", Integer, ["-6"; 3]);
+        check("10 - 4 + 3 > 8 && 1 = 1", Boolean, ["true"; 3]);
+    }
+
+    #[test]
+    fn names_what_is_missing_or_too_much() {
+        fails("IF([amount] > 1)", "IF");
+        fails("ROUND([price])", "ROUND");
+        fails("LEN([note], 2)", "LEN");
+        fails("SWITCH([amount], 1)", "SWITCH");
+        fails("[amount] + ", "too early");
+        fails("[amount] [price]", "[price]");
+        fails("* 2", "at the start");
+        fails("[amount", "closing bracket");
+        fails("[direction] = 'OUT'", "double quotation marks: \"OUT\"");
+        fails("[direction] = “OUT”", "straight");
+        fails("[amount] % 2", "%");
+        fails("/* open", "comment");
+        fails("[note] + 1", "VALUE");
+        fails("ABS([note])", "ABS");
+        fails("[paid] && [amount]", "&&");
+        fails("[day] > 5", "date");
     }
 
     #[test]

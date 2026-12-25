@@ -216,7 +216,12 @@ impl Parser<'_> {
                 self.expect(")")?;
                 return Ok(inner);
             }
-            TokenKind::Table(_) | TokenKind::Symbol(_) => return Err(self.unexpected("a value")),
+            TokenKind::Table(name) => {
+                return Err(AppError::Invalid(format!(
+                    "Write text in double quotation marks: \"{name}\"."
+                )));
+            }
+            TokenKind::Symbol(_) => return Err(self.unexpected("a value")),
         };
         self.next += 1;
         Ok(value)

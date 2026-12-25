@@ -2,7 +2,9 @@
 	import EraserIcon from '@lucide/svelte/icons/eraser';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import SparklesIcon from '@lucide/svelte/icons/sparkles';
+	import SquareIcon from '@lucide/svelte/icons/square';
 	import XIcon from '@lucide/svelte/icons/x';
+	import { onDestroy } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -13,6 +15,7 @@
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import { Spinner } from '#lib/components/ui/spinner/index.ts';
 	import CheckOption from '#lib/components/CheckOption.svelte';
+	import { useAi } from '#lib/features/ai/ai.svelte.ts';
 	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
 	import { columnTypes } from '#lib/features/catalog/column-type.ts';
 	import ColumnSelect from '#lib/features/catalog/ColumnSelect.svelte';
@@ -24,11 +27,25 @@
 	let { table }: { table?: Table } = $props();
 
 	const id = $props.id();
+	const ai = useAi();
 	const catalog = useCatalog();
 	// The page creates a new editor for every table, so the first value is the right one.
 	// svelte-ignore state_referenced_locally
 	const editor = new LinkEditor(catalog, table);
 	const available = $derived(catalog.tables.filter((table) => !table.linked));
+
+	const hasModel = $derived(ai.status?.isInstalled ?? false);
+	let pairing = $state(false);
+	onDestroy(() => pairing && void ai.stop());
+
+	/** The same names need no AI, so this also works without the model. */
+	async function suggest() {
+		editor.suggest();
+		if (!hasModel || editor.tables.length < 2) return;
+		pairing = true;
+		await editor.pair(ai);
+		pairing = false;
+	}
 
 	async function save() {
 		if (!(await editor.save())) return;
@@ -89,19 +106,53 @@
 				<div class="grid gap-1">
 					<div class="flex items-center gap-3">
 						<h2 id="{id}-columns" class="font-medium">Columns</h2>
-						{#if editor.suggesting}
+						<Button
+							variant="outline"
+							size="sm"
+							disabled={pairing || (hasModel && ai.busy)}
+							onclick={suggest}
+						>
+							{#if pairing}
+								<Spinner data-icon="inline-start" />
+							{:else}
+								<SparklesIcon data-icon="inline-start" />
+							{/if}
+							Suggest columns
+						</Button>
+						{#if pairing}
+							<Button variant="ghost" size="sm" disabled={ai.stopping} onclick={() => ai.stop()}>
+								<SquareIcon data-icon="inline-start" /> Stop
+							</Button>
+						{:else}
 							<Button variant="outline" size="sm" onclick={() => editor.clear()}>
 								<EraserIcon data-icon="inline-start" /> Clear all
 							</Button>
-						{:else}
-							<Button variant="outline" size="sm" onclick={() => editor.suggest()}>
-								<SparklesIcon data-icon="inline-start" /> Suggest columns
-							</Button>
 						{/if}
 					</div>
-					<p class="text-xs text-muted-foreground">
-						Choose which source columns belong together, such as cost and price, and name the
-						result.
+					<p class="text-xs text-muted-foreground" role="status">
+						{#if pairing}
+							The AI looks for columns that belong together…
+						{:else if editor.paired?.length}
+							The AI put together {editor.paired
+								.map(({ name, other }) => `“${name}” and “${other}”`)
+								.join(', ')}. Check this before you save.
+						{:else if editor.paired}
+							The AI found no more columns that belong together.
+						{:else}
+							Choose which source columns belong together, such as cost and price, and name the
+							result.
+						{/if}
+						{#if !hasModel && editor.tables.length > 1}
+							The AI model can find columns with different names.
+							<Button
+								variant="link"
+								size="xs"
+								class="h-auto p-0"
+								onclick={() => (ai.configuring = true)}
+							>
+								Set up AI
+							</Button>
+						{/if}
 					</p>
 				</div>
 				<table class="text-left">

@@ -14,9 +14,11 @@
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import { Textarea } from '#lib/components/ui/textarea/index.ts';
 	import { columnTypes } from '#lib/features/catalog/column-type.ts';
-	import { exampleFor, reference } from './examples.ts';
+	import { exampleFor, reference, wishFor } from './examples.ts';
 	import { FormulaDraft } from './formula-draft.svelte.ts';
-	import FormulaParts from './FormulaParts.svelte';
+	import FormulaWish from './FormulaWish.svelte';
+	import FunctionMenus from './FunctionMenus.svelte';
+	import ColumnList from './ColumnList.svelte';
 	import FormulaPreview from './FormulaPreview.svelte';
 
 	interface Props {
@@ -57,6 +59,13 @@
 		input.setRangeText(text, input.selectionStart, input.selectionEnd, 'end');
 		draft.formula = input.value;
 		input.focus();
+	}
+
+	/** Takes over what the AI has written, for the user to check and refine. */
+	function replace(formula: string) {
+		draft.formula = formula;
+		saveError = null;
+		input?.focus();
 	}
 
 	async function save(event?: SubmitEvent) {
@@ -103,8 +112,16 @@
 						autocomplete="off"
 					/>
 				</Field.Field>
+				<FormulaWish {draft} example={wishFor(others)} onwritten={replace} />
 				<Field.Field data-invalid={error !== null}>
-					<Field.Label for="{id}-formula">Formula (DAX)</Field.Label>
+					<div class="flex flex-wrap items-center justify-between gap-2">
+						<Field.Label for="{id}-formula">Formula (DAX)</Field.Label>
+						<FunctionMenus
+							{functions}
+							onpick={({ example }) => insert(exampleFor(example, others))}
+							onclosed={() => input?.focus()}
+						/>
+					</div>
 					<Textarea
 						id="{id}-formula"
 						class="min-h-20 font-mono md:text-sm"
@@ -135,12 +152,7 @@
 			</Field.Group>
 
 			<div class="grid gap-4 sm:grid-cols-2">
-				<FormulaParts
-					columns={others}
-					{functions}
-					oncolumn={(name) => insert(reference(name))}
-					onfunction={({ example }) => insert(exampleFor(example, others))}
-				/>
+				<ColumnList columns={others} onpick={(name) => insert(reference(name))} />
 				<FormulaPreview
 					check={draft.check}
 					name={draft.name.trim() || 'Result'}

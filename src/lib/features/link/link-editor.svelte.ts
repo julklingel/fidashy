@@ -1,9 +1,11 @@
 import { link, messageOf, type ColumnType, type Table } from '#lib/api/index.ts';
+import type { Ai } from '#lib/features/ai/ai.svelte.ts';
 import type { Catalog } from '#lib/features/catalog/catalog.svelte.ts';
 import { commonType } from '#lib/features/catalog/column-type.ts';
 import {
 	addSource,
 	assign,
+	combine,
 	emptyMapping,
 	fromDefinition,
 	problemOf,
@@ -21,6 +23,8 @@ export class LinkEditor {
 	mappings = $state.raw<Mapping[]>([]);
 	/** Whether new source tables bring their columns along. */
 	suggesting = $state(true);
+	/** What the AI model has put together last, or `null` if it was not asked. */
+	paired = $state.raw<{ name: string; other: string }[] | null>(null);
 	saving = $state(false);
 	error = $state<string | null>(null);
 
@@ -42,6 +46,7 @@ export class LinkEditor {
 	}
 
 	toggleSource(table: Table) {
+		this.paired = null;
 		if (this.sources.includes(table.name)) {
 			this.sources = this.sources.filter((name) => name !== table.name);
 			this.mappings = removeSource(this.mappings, table.name);
@@ -54,13 +59,31 @@ export class LinkEditor {
 	/** Starts over with one empty column, and leaves the rest to the user. */
 	clear() {
 		this.suggesting = false;
+		this.paired = null;
 		this.mappings = [emptyMapping()];
 	}
 
-	/** Adds all columns that are not used yet. */
+	/** Adds all columns that are not used yet, and pairs the ones with the same name. */
 	suggest() {
 		this.suggesting = true;
+		this.paired = null;
 		this.mappings = this.tables.reduce(addSource, withoutBlank(this.mappings));
+	}
+
+	/** Lets the AI model pair columns with different names. The user can go on meanwhile. */
+	async pair(ai: Ai) {
+		const asked = this.mappings;
+		const matches = await ai.help(() => link.suggest(toDefinition(this.sources, asked)));
+		if (!matches) return;
+		const paired = [];
+		for (const { from, into } of matches) {
+			const [taken, target] = [asked[from]!, asked[into]!];
+			const combined = combine(this.mappings, taken.id, target.id);
+			if (combined === this.mappings) continue;
+			this.mappings = combined;
+			paired.push({ name: taken.name, other: target.name });
+		}
+		this.paired = paired;
 	}
 
 	assign(mapping: Mapping, table: string, column: string) {

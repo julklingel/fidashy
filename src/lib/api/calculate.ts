@@ -35,6 +35,12 @@ export const calculate = {
 	functions: () => call<FormulaFunction[]>('formula_functions'),
 	/** Fails with an explanation if there is a mistake in the formula. */
 	check: (column: CalculatedColumn) => call<FormulaCheck>('check_formula', { column }),
+	/**
+	 * Lets the AI model write the formula that `wish` describes. The formula in `column` can be what
+	 * the user wants to change. Returns `null` if it was stopped.
+	 */
+	suggest: (column: CalculatedColumn, wish: string) =>
+		call<string | null>('suggest_formula', { column, wish }),
 	/** Returns the name of the column. */
 	save: (column: CalculatedColumn) => call<string>('save_calculated_column', { column })
 };

@@ -1,4 +1,4 @@
-import type { Column, ColumnType, FormulaFunction, FunctionGroup } from '#lib/api/index.ts';
+import type { Column, ColumnType, FunctionGroup } from '#lib/api/index.ts';
 
 export const groups: { id: FunctionGroup; label: string }[] = [
 	{ id: 'conditions', label: 'Conditions' },
@@ -28,10 +28,10 @@ export function exampleFor(example: string, columns: Column[]): string {
 	});
 }
 
-/** Functions whose name or description contains a text. */
-export function findFunctions(functions: FormulaFunction[], search: string): FormulaFunction[] {
-	const wanted = search.trim().toLowerCase();
-	return functions.filter(({ name, description }) =>
-		`${name} ${description}`.toLowerCase().includes(wanted)
-	);
+/** A description of a formula that would work with this table. */
+export function wishFor(columns: Column[]): string {
+	const text = columns.find(({ type }) => type === 'text')?.name ?? 'direction';
+	const number =
+		columns.find(({ type }) => type === 'decimal' || type === 'integer')?.name ?? 'amount';
+	return `If ${text} is OUT, make ${number} negative. If it is FEE, show 0.`;
 }

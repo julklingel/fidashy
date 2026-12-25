@@ -60,6 +60,14 @@ export interface SavedRows {
 
 // core/linked, link
 
+/** Two columns of a linked table that belong together, as positions in its definition. */
+export interface ColumnMatch {
+	/** This one goes away. */
+	from: number;
+	/** This one gets its source columns. */
+	into: number;
+}
+
 /** Shows the rows of its source tables under common columns. */
 export interface LinkedTable {
 	/** The rows appear in this order. */

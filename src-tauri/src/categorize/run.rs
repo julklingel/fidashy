@@ -14,6 +14,10 @@ use crate::core::columns::ColumnType;
 use crate::core::database::{TableColumn, literal, quote};
 use crate::core::error::{AppError, AppResult};
 
+/// What the model is asked to do.
+const TASK: &str = "Sort a row of a table into one category. Most tables list payments, in English \
+                    or German. A negative amount is money that was paid, a positive amount is money \
+                    that was received.\n\nCategories:";
 /// Kinds of rows that are asked about together.
 const BATCH: usize = 8;
 /// Answers are saved after this time.
@@ -150,7 +154,7 @@ fn ask<'a>(
             return Err(AppError::invalid("Add some categories first."));
         }
         if current != *options {
-            judge.choose_from(&current.texts)?;
+            judge.choose_from(TASK, &current.texts)?;
             *options = current;
         }
         questions(&connection, &target, batch, options)?
@@ -489,7 +493,7 @@ mod tests {
     }
 
     impl Judge for Fake<'_> {
-        fn choose_from(&mut self, options: &[String]) -> AppResult<()> {
+        fn choose_from(&mut self, _: &str, options: &[String]) -> AppResult<()> {
             self.options = options.to_vec();
             Ok(())
         }
