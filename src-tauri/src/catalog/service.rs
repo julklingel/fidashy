@@ -4,12 +4,14 @@ use duckdb::{Connection, params};
 
 use super::model::{Column, NewTable, Position, SavedRows, Table, TablePosition};
 use crate::core::AppState;
+use crate::core::calculated;
 use crate::core::categories;
 use crate::core::charts;
 use crate::core::database::{self, parquet_source, quote};
 use crate::core::duplicates::RowIdentity;
 use crate::core::error::AppResult;
 use crate::core::frame::{self, column};
+use crate::core::layout::{self, ColumnPlace};
 use crate::core::linked;
 
 pub fn list_tables(state: &AppState) -> AppResult<Vec<Table>> {
@@ -21,13 +23,19 @@ pub fn list_tables(state: &AppState) -> AppResult<Vec<Table>> {
     names
         .into_iter()
         .map(|name| {
+            let mut formulas = calculated::formulas(&connection, &name)?;
             let columns = database::table_columns(&connection, &name)?
                 .into_iter()
-                .map(|column| Column { name: column.name, kind: column.kind })
+                .map(|column| Column {
+                    formula: formulas.remove(&column.name),
+                    name: column.name,
+                    kind: column.kind,
+                })
                 .collect();
             Ok(Table {
                 row_count: database::row_count(&connection, &name)?,
                 columns,
+                layout: layout::find(&connection, &name)?,
                 linked: linked::find(&connection, &name)?,
                 position: positions.remove(&name),
                 name,
@@ -85,6 +93,8 @@ pub fn rename_table(state: &AppState, from: &str, to: &str) -> AppResult<()> {
     )?;
     charts::table_renamed(&transaction, from, to)?;
     categories::table_renamed(&transaction, from, to)?;
+    calculated::table_renamed(&transaction, from, to)?;
+    layout::table_renamed(&transaction, from, to)?;
     transaction.commit()?;
     Ok(())
 }
@@ -100,7 +110,9 @@ pub fn drop_table(state: &AppState, name: &str) -> AppResult<()> {
         transaction.execute_batch(&format!("DROP TABLE main.{}", quote(name)))?;
         linked::sync(&transaction, name)?;
         categories::delete(&transaction, name)?;
+        calculated::delete(&transaction, name)?;
     }
+    layout::delete(&transaction, name)?;
     transaction.execute("DELETE FROM meta.table_positions WHERE table_name = ?", [name])?;
     transaction.commit()?;
     Ok(())
@@ -126,6 +138,16 @@ pub fn save_positions(state: &AppState, tables: &[TablePosition]) -> AppResult<(
 /// Forgets all positions, so the interface arranges the tables itself.
 pub fn reset_positions(state: &AppState) -> AppResult<()> {
     state.db.writer().execute_batch("DELETE FROM meta.table_positions")?;
+    Ok(())
+}
+
+/// Remembers the order of the columns in the table view, and which ones are hidden.
+pub fn save_layout(state: &AppState, table: &str, columns: &[ColumnPlace]) -> AppResult<()> {
+    let mut connection = state.db.writer();
+    let transaction = connection.transaction()?;
+    ensure_exists(&transaction, table)?;
+    layout::save(&transaction, table, columns)?;
+    transaction.commit()?;
     Ok(())
 }
 

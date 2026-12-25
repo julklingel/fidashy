@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::core::columns::ColumnType;
+use crate::core::layout::ColumnPlace;
 use crate::core::linked::LinkedTable;
 
 #[derive(Debug, Serialize)]
@@ -9,6 +10,8 @@ pub struct Table {
     pub name: String,
     pub row_count: u64,
     pub columns: Vec<Column>,
+    /// The order in which the table view shows the columns. Missing ones come last.
+    pub layout: Vec<ColumnPlace>,
     /// Where the columns come from, if this is a linked table.
     pub linked: Option<LinkedTable>,
     /// Missing until the user has arranged the structure view.
@@ -35,6 +38,9 @@ pub struct Column {
     pub name: String,
     #[serde(rename = "type")]
     pub kind: ColumnType,
+    /// How the values are worked out. Only calculated columns have one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub formula: Option<String>,
 }
 
 /// A staged dataset on its way to becoming a table.

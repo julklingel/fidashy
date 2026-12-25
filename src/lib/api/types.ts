@@ -17,11 +17,23 @@ export interface Column {
 export interface Table {
 	name: string;
 	rowCount: number;
-	columns: Column[];
+	columns: TableColumn[];
+	/** The order in which the table view shows the columns. Missing ones come last. */
+	layout: ColumnPlace[];
 	/** Where the columns come from, if this is a linked table. */
 	linked: LinkedTable | null;
 	/** Missing until the user has arranged the structure view. */
 	position: Position | null;
+}
+
+export interface TableColumn extends Column {
+	/** How the values are worked out. Only calculated columns have one. */
+	formula?: string;
+}
+
+export interface ColumnPlace {
+	column: string;
+	hidden: boolean;
 }
 
 /** Distance from the top left corner of the structure view, in pixels. */

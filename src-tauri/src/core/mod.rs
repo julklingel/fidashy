@@ -1,5 +1,6 @@
 //! Building blocks shared by every feature. Nothing in here knows about a specific feature.
 
+pub mod calculated;
 pub mod categories;
 pub mod charts;
 pub mod columns;
@@ -8,7 +9,9 @@ pub mod database;
 pub mod duplicates;
 pub mod error;
 pub mod filters;
+pub mod formula;
 pub mod frame;
+pub mod layout;
 pub mod linked;
 pub mod matching;
 pub mod staging;

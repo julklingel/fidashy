@@ -1,5 +1,6 @@
 import { createContext } from 'svelte';
-import { catalog, messageOf, type Position, type Table } from '#lib/api/index.ts';
+import { SvelteMap } from 'svelte/reactivity';
+import { catalog, messageOf, type ColumnPlace, type Position, type Table } from '#lib/api/index.ts';
 
 /** The tables in the database, shared by the whole app. */
 export class Catalog {
@@ -11,6 +12,10 @@ export class Catalog {
 	changedBy = $state<string | null>(null);
 	error = $state<string | null>(null);
 
+	/** Layouts that changed since the tables were read. The tables stay the same objects, so an open
+	 * one keeps its place. */
+	#layouts = new SvelteMap<string, ColumnPlace[]>();
+
 	get(name: string | null): Table | undefined {
 		return this.tables.find((table) => table.name === name);
 	}
@@ -18,6 +23,7 @@ export class Catalog {
 	async refresh() {
 		try {
 			this.tables = await catalog.list();
+			this.#layouts.clear();
 			this.error = null;
 		} catch (error) {
 			this.error = messageOf(error);
@@ -62,6 +68,23 @@ export class Catalog {
 	async resetPositions() {
 		await catalog.resetPositions();
 		await this.refresh();
+	}
+
+	/** How the table view arranges the columns of a table. */
+	layoutOf(table: Table): ColumnPlace[] {
+		return this.#layouts.get(table.name) ?? table.layout;
+	}
+
+	/** Shows the columns like this right away and remembers it. */
+	async saveLayout(table: Table, columns: ColumnPlace[]) {
+		const before = this.layoutOf(table);
+		this.#layouts.set(table.name, columns);
+		try {
+			await catalog.saveLayout(table.name, columns);
+		} catch (error) {
+			this.#layouts.set(table.name, before);
+			throw error;
+		}
 	}
 
 	/** Names of the linked tables that read from a table, or only from one of its columns. */

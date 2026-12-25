@@ -4,6 +4,7 @@ import type { RowPlace } from './categories.ts';
 import type {
 	Analysis,
 	AppendPlan,
+	ColumnPlace,
 	Dataset,
 	DuplicateCheck,
 	EnrichOutcome,
@@ -28,6 +29,7 @@ import type {
 } from './types.ts';
 
 export * from './ai.ts';
+export * from './calculate.ts';
 export * from './categories.ts';
 export * from './dashboards.ts';
 export * from './filters.ts';
@@ -65,7 +67,9 @@ export const catalog = {
 	rename: (from: string, to: string) => call<void>('rename_table', { from, to }),
 	drop: (name: string) => call<void>('drop_table', { name }),
 	savePositions: (tables: TablePosition[]) => call<void>('save_positions', { tables }),
-	resetPositions: () => call<void>('reset_positions')
+	resetPositions: () => call<void>('reset_positions'),
+	saveLayout: (table: string, columns: ColumnPlace[]) =>
+		call<void>('save_layout', { table, columns })
 };
 
 export const link = {
