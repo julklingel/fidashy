@@ -102,6 +102,10 @@ source appear at once and nothing has to be copied.
 - A right click on a point opens its rows in a window of their own (`routes/rows`).
   `features/chart/drill.ts` turns the point into filters, so the window is a filtered table. The main
   window makes all changes and announces them to the others (`catalog/changes.ts`).
+- While the pointer rests on a point, `Spotlight` in `features/dashboard` passes the filters of that
+  point to the other charts of the same table. `ChartView` reads those rows with a second `ChartFeed`,
+  so the whole chart is still there afterwards. A feed reads one chart at a time and skips requests
+  that are out of date. `arrangeLike` keeps names and colors in place.
 - `features/chart` draws a chart and has its form. `features/dashboard` only arranges cards, and
   `grid.ts` has the rules for that without any interface code.
 

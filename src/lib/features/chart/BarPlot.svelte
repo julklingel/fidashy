@@ -11,13 +11,12 @@
 		plot: Plot;
 		/** Puts the categories on top of each other instead of side by side. */
 		stacked: boolean;
+		chart?: ChartState;
 	}
 
-	let { plot, stacked }: Props = $props();
+	let { plot, stacked, chart = $bindable() }: Props = $props();
 
 	const rows = $derived(new Map(plot.rows.map((row) => [row.key, row])));
-
-	let chart = $state<ChartState>();
 
 	export function pointAt(event: MouseEvent): PointRef | null {
 		const hit = underPointer(chart, event);

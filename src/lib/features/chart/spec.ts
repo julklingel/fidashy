@@ -8,6 +8,7 @@ import type {
 	Table
 } from '#lib/api/index.ts';
 import { columnTypes } from '#lib/features/catalog/column-type.ts';
+import { describeFilter } from '#lib/features/filter/operators.ts';
 
 export const aggregates: Record<Exclude<Aggregate, 'count'>, string> = {
 	sum: 'Total',
@@ -76,9 +77,12 @@ export function suggestSpec(table: ChartTable, kind: ChartKind): ChartSpec {
 	};
 }
 
-/** Adds filters from outside the chart, such as those of its dashboard. */
-export const withFilters = (spec: ChartSpec, filters: Filter[]): ChartSpec =>
-	filters.length > 0 ? { ...spec, filters: [...spec.filters, ...filters] } : spec;
+/** Adds filters from outside the chart, such as those of its dashboard, unless it has them already. */
+export function withFilters(spec: ChartSpec, filters: Filter[]): ChartSpec {
+	const known = new Set(spec.filters.map((filter) => describeFilter(filter, [])));
+	const added = filters.filter((filter) => !known.has(describeFilter(filter, [])));
+	return added.length > 0 ? { ...spec, filters: [...spec.filters, ...added] } : spec;
+}
 
 /** Removes choices that do not apply to the kind of chart or to its columns. */
 export function normalizeSpec(spec: ChartSpec, table: ChartTable | undefined): ChartSpec {

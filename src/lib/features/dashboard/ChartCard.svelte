@@ -10,6 +10,7 @@
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
 	import { openRowsWindow } from '#lib/features/browse/rows-window.ts';
 	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
+	import type { PointRows } from '#lib/features/chart/drill.ts';
 	import ChartView from '#lib/features/chart/ChartView.svelte';
 	import { describeSpec, withFilters } from '#lib/features/chart/spec.ts';
 	import { describeFilter } from '#lib/features/filter/operators.ts';
@@ -18,14 +19,20 @@
 		chart: Chart;
 		/** Filters of the dashboard, in addition to those of the chart. */
 		filters: Filter[];
+		/** Rows behind a point of another chart, to show only those. */
+		focus: PointRows | null;
 		/** Makes the header the handle for dragging. */
 		drag: Attachment<HTMLElement>;
 		onmovekey: (event: KeyboardEvent) => void;
 		onedit: () => void;
 		ondelete: () => void;
+		/** The pointer is on another point, or on none. */
+		onhover: (rows: PointRows | null) => void;
+		onleave: () => void;
 	}
 
-	let { chart, filters, drag, onmovekey, onedit, ondelete }: Props = $props();
+	let { chart, filters, focus, drag, onmovekey, onedit, ondelete, onhover, onleave }: Props =
+		$props();
 
 	const id = $props.id();
 	const catalog = useCatalog();
@@ -36,12 +43,13 @@
 	const source = $derived(
 		[
 			chart.spec.table,
+			...(focus ? [`only “${focus.name}”`] : []),
 			...chart.spec.filters.map((filter) => describeFilter(filter, table?.columns ?? []))
 		].join(', ')
 	);
 
-	function showRows(name: string, filters: Filter[]) {
-		openRowsWindow({ name, table: chart.spec.table, filters }).catch((error) =>
+	function showRows(rows: PointRows) {
+		openRowsWindow({ ...rows, table: chart.spec.table }).catch((error) =>
 			toast.error(messageOf(error))
 		);
 	}
@@ -59,7 +67,7 @@
 	};
 </script>
 
-<Card.Root size="sm" class="size-full" {@attach watchVisibility}>
+<Card.Root size="sm" class="size-full" onpointerleave={onleave} {@attach watchVisibility}>
 	<Card.Header class="cursor-grab touch-none active:cursor-grabbing" {@attach drag}>
 		<!-- The arrow keys do what dragging does. -->
 		<Card.Title class="truncate">
@@ -102,6 +110,6 @@
 		</Card.Action>
 	</Card.Header>
 	<Card.Content class="min-h-0 flex-1">
-		<ChartView {spec} {visible} ondrill={showRows} />
+		<ChartView {spec} {visible} focus={focus?.filters} ondrill={showRows} {onhover} />
 	</Card.Content>
 </Card.Root>

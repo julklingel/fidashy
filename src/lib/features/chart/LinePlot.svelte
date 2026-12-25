@@ -8,7 +8,13 @@
 	import PlotTooltip from './PlotTooltip.svelte';
 	import { underPointer } from './pointer.ts';
 
-	let { plot, axis }: { plot: Plot; axis: ChartAxis } = $props();
+	interface Props {
+		plot: Plot;
+		axis: ChartAxis;
+		chart?: ChartState;
+	}
+
+	let { plot, axis, chart = $bindable() }: Props = $props();
 
 	// Numbers and dates keep their distances. Names are spread evenly.
 	const scale = $derived(
@@ -19,8 +25,6 @@
 	/** `Date` objects of the same time are different keys, so times are looked up as numbers. */
 	const keyOf = (x: unknown) => (x instanceof Date ? x.getTime() : x);
 	const rows = $derived(new Map(plot.rows.map((row) => [keyOf(x(row)), row])));
-
-	let chart = $state<ChartState>();
 
 	export function pointAt(event: MouseEvent): PointRef | null {
 		const hit = underPointer(chart, event);
@@ -38,6 +42,7 @@
 	xScale={scale}
 	series={plot.series}
 	yNice
+	points={plot.rows.length === 1}
 	props={{
 		spline: { strokeWidth: 2, defined: (row: { y: unknown }) => row.y !== null },
 		highlight: { points: { r: 4 } },

@@ -49,16 +49,29 @@ it('reads the data again only after the database has changed', async () => {
 	expect([later.data, later.loading]).toEqual([result(2), false]);
 });
 
-it('ignores answers that arrive too late', async () => {
+it('ignores answers that are no longer wanted, and skips requests in between', async () => {
 	const answers: ((data: ChartData) => void)[] = [];
 	load.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
 	const feed = new ChartFeed(new ChartCache());
-	const first = feed.show(spec('a'), []);
-	const second = feed.show(spec('b'), []);
-	answers[1]?.(result(2));
+	const all = ['a', 'b', 'c'].map((table) => feed.show(spec(table), []));
 	answers[0]?.(result(1));
-	await Promise.all([first, second]);
-	expect([feed.spec?.table, feed.data]).toEqual(['b', result(2)]);
+	await vi.waitFor(() => expect(answers).toHaveLength(2));
+	expect(feed.data).toBeNull();
+	answers[1]?.(result(3));
+	await Promise.all(all);
+	expect([feed.spec?.table, feed.data]).toEqual(['c', result(3)]);
+	expect(load.mock.calls.map(([{ table }]) => table)).toEqual(['a', 'c']);
+});
+
+it('stays empty when it is cleared while it reads', async () => {
+	let answer = (_: ChartData) => {};
+	load.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+	const feed = new ChartFeed(new ChartCache());
+	const shown = feed.show(spec('a'), []);
+	feed.clear();
+	answer(result(1));
+	await shown;
+	expect([feed.data, feed.loading]).toEqual([null, false]);
 });
 
 it('replaces the chart by an error, and recovers', async () => {

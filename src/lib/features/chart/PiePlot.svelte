@@ -5,11 +5,9 @@
 	import PlotTooltip from './PlotTooltip.svelte';
 	import { underPointer } from './pointer.ts';
 
-	let { plot }: { plot: Plot } = $props();
+	let { plot, chart = $bindable() }: { plot: Plot; chart?: ChartState } = $props();
 
 	const names = $derived(new Map(plot.rows.map((row) => [row.key, row.label])));
-
-	let chart = $state<ChartState>();
 
 	export function pointAt(event: MouseEvent): PointRef | null {
 		const hit = underPointer(chart, event);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ChartData, ChartSpec } from '#lib/api/index.ts';
 import { formatLabel, formatValue, omissions } from './labels.ts';
-import { pieLegend, toPlot } from './plot.ts';
+import { arrangeLike, pieLegend, toPlot } from './plot.ts';
 import { describeSpec, normalizeSpec, problems, suggestSpec, type ChartTable } from './spec.ts';
 
 const orders: ChartTable = {
@@ -121,6 +121,31 @@ it('turns data into rows', () => {
 	const single = toPlot(data({ points: [point(null, 1)] }), 'Total price');
 	expect(single.series[0]?.label).toBe('Total price');
 	expect(single.rows[0]?.label).toBe('Empty');
+});
+
+it('keeps places and colors while a chart shows only some of its rows', () => {
+	const label = (value: string | null) => ({ type: 'value' as const, value });
+	const other = { type: 'other' as const };
+	const base = data({
+		series: [label('EUR'), label('USD'), other],
+		points: [point('Rome', 3, 2, 1), point('Oslo', 2, 2, 0), point(null, 1, 0, 0)]
+	});
+	const some = data({
+		series: [label('CHF'), label('USD'), label('EUR')],
+		points: [point('null', 0, 0, 9), point(null, 0, 0, 8), point('Rome', 5, 6, 7)]
+	});
+	const arranged = arrangeLike(some, base);
+	expect(arranged.points).toEqual([
+		point('Rome', 7, 6, 5),
+		point(null, 8, 0, 0),
+		point('null', 9, 0, 0)
+	]);
+	expect(toPlot(arranged, '', base).series.map(({ label, color }) => [label, color])).toEqual([
+		['EUR', 'var(--chart-1)'],
+		['USD', 'var(--chart-2)'],
+		['CHF', 'var(--chart-other)']
+	]);
+	expect(toPlot(arranged, '', base).rows[1]?.color).toBe(toPlot(base, '').rows[2]?.color);
 });
 
 it('shades the slices of a pie and gives their shares', () => {

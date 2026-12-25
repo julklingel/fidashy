@@ -1,4 +1,4 @@
-import type { ChartData } from '#lib/api/index.ts';
+import type { ChartData, ChartLabel } from '#lib/api/index.ts';
 import { formatLabel, formatShare, parseTime, tickFormatter } from './labels.ts';
 
 /** A category of the chart, with the key of its values in every row. */
@@ -55,17 +55,72 @@ export function pieLegend({
 	}));
 }
 
-/** `valueName` names the only series of a chart without categories. */
-export function toPlot(data: ChartData, valueName: string): Plot {
+/** Tells an empty cell from the text “null”, and “Other” from a value with that name. */
+const keyOf = (label: ChartLabel) => JSON.stringify(label.type === 'other' ? {} : label.value);
+
+/**
+ * Puts names in the order that they have in `base`, so that they stay in place while a chart shows
+ * only some of its rows. New names come last, just before “Other”.
+ */
+export function arrangeLike(data: ChartData, base: ChartData): ChartData {
+	if (data === base) return data;
+	const series = orderLike(data.series, base.series);
+	const points =
+		data.axis.type === 'names'
+			? orderLike(
+					data.points.map(({ x }) => x),
+					base.points.map(({ x }) => x)
+				)
+			: data.points.map((_, index) => index);
+	return {
+		...data,
+		series: pick(data.series, series),
+		points: pick(data.points, points).map((point) => ({
+			...point,
+			values: pick(point.values, series)
+		}))
+	};
+}
+
+/** The positions of the labels in their new order. */
+function orderLike(labels: ChartLabel[], base: ChartLabel[]): number[] {
+	const places = new Map(base.map((label, index) => [keyOf(label), index]));
+	const placeOf = (label: ChartLabel) =>
+		label.type === 'other' ? Infinity : (places.get(keyOf(label)) ?? base.length);
+	return labels
+		.map((label, index) => ({ index, place: placeOf(label) }))
+		.sort((a, b) => (a.place === b.place ? a.index - b.index : a.place - b.place))
+		.map(({ index }) => index);
+}
+
+const pick = <T>(items: T[], positions: number[]): T[] =>
+	positions.flatMap((position) => items.slice(position, position + 1));
+
+/** Finds the color of a name. Names that are not in `labels` belong to its “Other”. */
+function painter(labels: ChartLabel[], color: (index: number, names: number) => string) {
+	const names = labels.filter(({ type }) => type !== 'other');
+	const colors = new Map(names.map((label, index) => [keyOf(label), color(index, names.length)]));
+	return (label: ChartLabel) => colors.get(keyOf(label)) ?? OTHER;
+}
+
+/**
+ * `valueName` names the only series of a chart without categories. Names have the colors that they
+ * have in `base`, the chart with all of its rows.
+ */
+export function toPlot(data: ChartData, valueName: string, base = data): Plot {
 	const hasCategories = data.series.some((label) => label.type === 'other' || label.value !== null);
 	const tick = tickFormatter(data);
-	const slices = data.points.filter(({ x }) => x.type !== 'other').length;
+	// The fixed order in `app.css`.
+	const seriesColor = painter(base.series, (index) => `var(--chart-${index + 1})`);
+	const pointColor = painter(
+		base.points.map(({ x }) => x),
+		sliceColor
+	);
 	return {
 		series: data.series.map((label, index) => ({
 			key: `s${index}`,
 			label: hasCategories ? formatLabel(label) : valueName,
-			// The fixed order in `app.css`.
-			color: label.type === 'other' ? OTHER : `var(--chart-${index + 1})`
+			color: seriesColor(label)
 		})),
 		rows: data.points.map(({ x, values }, index) => {
 			const row: PlotRow = {
@@ -73,7 +128,7 @@ export function toPlot(data: ChartData, valueName: string): Plot {
 				label: formatLabel(x, data.axis),
 				tick: tick(x),
 				position: null,
-				color: x.type === 'other' ? OTHER : sliceColor(index, slices)
+				color: pointColor(x)
 			};
 			if (x.type === 'value' && x.value !== null) {
 				if (data.axis.type === 'time') row.position = parseTime(x.value);

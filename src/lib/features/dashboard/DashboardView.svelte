@@ -16,6 +16,7 @@
 	import ChartDialog from './ChartDialog.svelte';
 	import DashboardFilters from './DashboardFilters.svelte';
 	import DashboardMenu from './DashboardMenu.svelte';
+	import { Spotlight } from './spotlight.svelte.ts';
 
 	let { dashboard }: { dashboard: Dashboard } = $props();
 
@@ -24,6 +25,7 @@
 	// svelte-ignore state_referenced_locally
 	const board = new Board(dashboard.id);
 	void board.load();
+	const spotlight = new Spotlight();
 
 	let scroller = $state<HTMLElement>();
 	/** What the form is open for. */
@@ -107,10 +109,13 @@
 				<ChartCard
 					{chart}
 					filters={board.filtersOf(chart.spec.table)}
+					focus={spotlight.on(chart)}
 					{drag}
 					{onmovekey}
 					onedit={() => (editing = chart)}
 					ondelete={() => attempt(board.delete(chart.id))}
+					onhover={(rows) => spotlight.aim(chart, rows)}
+					onleave={() => spotlight.clear()}
 				/>
 			{/snippet}
 		</CardGrid>

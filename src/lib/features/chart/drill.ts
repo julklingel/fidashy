@@ -1,7 +1,7 @@
 import type { ChartData, ChartLabel, ChartSpec, Filter } from '#lib/api/index.ts';
-import { describeFilter } from '#lib/features/filter/operators.ts';
 import { formatLabel } from './labels.ts';
 import type { PlotRow } from './plot.ts';
+import { withFilters } from './spec.ts';
 
 /** A point of the chart, or only the part of it that belongs to one category. */
 export interface PointRef {
@@ -10,6 +10,18 @@ export interface PointRef {
 	/** Position in `ChartData.series`. All categories if missing. */
 	series: number | null;
 }
+
+/** The rows behind a point, for use outside the chart. */
+export interface PointRows {
+	/** What the user calls the point, like “Rome, Jan 2024”. */
+	name: string;
+	filters: Filter[];
+}
+
+export const pointRows = (spec: ChartSpec, data: ChartData, ref: PointRef): PointRows => ({
+	name: describePoint(data, ref),
+	filters: pointFilters(spec, data, ref)
+});
 
 /** The filters that find exactly the rows behind a point, including the filters of the chart. */
 export function pointFilters(
@@ -32,9 +44,7 @@ export function pointFilters(
 	if (category && spec.category !== null && spec.category !== spec.x) {
 		added.push(...matching(spec.category, category, series));
 	}
-	const isKnown = (filter: Filter) =>
-		spec.filters.some((other) => describeFilter(other, []) === describeFilter(filter, []));
-	return [...spec.filters, ...added.filter((filter) => !isKnown(filter))];
+	return withFilters(spec, added).filters;
 }
 
 function matching(column: string, label: ChartLabel, all: ChartLabel[]): Filter[] {

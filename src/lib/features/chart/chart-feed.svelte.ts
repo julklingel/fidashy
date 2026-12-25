@@ -1,7 +1,7 @@
 import { createContext } from 'svelte';
 import { charts, messageOf, type ChartData, type ChartSpec, type Table } from '#lib/api/index.ts';
 
-const MAX_ENTRIES = 100;
+const MAX_ENTRIES = 300;
 
 /**
  * Remembers chart data until something in the database changes. The catalog creates a new list of
@@ -24,6 +24,12 @@ export class ChartCache {
 
 export const [useChartCache, provideChartCache] = createContext<ChartCache>();
 
+interface Request {
+	spec: ChartSpec;
+	key: string;
+	tables: Table[];
+}
+
 /** The current data of one chart. */
 export class ChartFeed {
 	/** Belongs to `spec`. Old data stays until the new one is there. */
@@ -33,34 +39,58 @@ export class ChartFeed {
 	error = $state<string | null>(null);
 
 	#cache: ChartCache;
-	#request = 0;
+	/** What to read next. Only the last request counts. */
+	#wanted: Request | null = null;
+	#reading: Promise<void> | null = null;
 
 	constructor(cache: ChartCache) {
 		this.#cache = cache;
 	}
 
-	/** Shows a chart as of the given list of tables. The last call wins when several overlap. */
+	/**
+	 * Shows a chart as of the given list of tables. A feed reads one chart at a time, so requests in
+	 * quick succession skip the ones in between instead of piling up in the database.
+	 */
 	async show(spec: ChartSpec, tables: Table[]) {
-		const request = ++this.#request;
 		const key = JSON.stringify(spec);
 		const cached = this.#cache.get(key);
 		if (cached) this.#receive(spec, cached.data);
 		if (cached?.tables === tables) {
+			this.#wanted = null;
 			this.loading = false;
 			return;
 		}
+		this.#wanted = { spec, key, tables };
 		this.loading = true;
-		try {
-			const data = await charts.data(spec);
-			this.#cache.set(key, data, tables);
-			if (request === this.#request) this.#receive(spec, data);
-		} catch (error) {
-			if (request !== this.#request) return;
-			this.error = messageOf(error);
-			this.data = null;
-		} finally {
-			if (request === this.#request) this.loading = false;
+		this.#reading ??= this.#read();
+		await this.#reading;
+	}
+
+	clear() {
+		this.#wanted = null;
+		this.data = null;
+		this.spec = null;
+		this.error = null;
+		this.loading = false;
+	}
+
+	async #read() {
+		while (this.#wanted) {
+			const request: Request = this.#wanted;
+			try {
+				const data = await charts.data(request.spec);
+				this.#cache.set(request.key, data, request.tables);
+				if (request !== this.#wanted) continue;
+				this.#receive(request.spec, data);
+			} catch (error) {
+				if (request !== this.#wanted) continue;
+				this.error = messageOf(error);
+				this.data = null;
+			}
+			this.#wanted = null;
+			this.loading = false;
 		}
+		this.#reading = null;
 	}
 
 	#receive(spec: ChartSpec, data: ChartData) {
