@@ -39,9 +39,14 @@
 		onchange({ summaries: summaries.filter((name) => chosen.includes(name)) as Aggregate[] });
 </script>
 
-<Field.Set>
-	<Field.Legend variant="label">Columns</Field.Legend>
-	<div class="flex max-h-44 flex-col gap-0.5 overflow-y-auto rounded-md border p-1.5">
+<!-- Not a fieldset: WebKit counts the height of its legend twice until the next click. -->
+<Field.Field>
+	<Field.Title>Columns</Field.Title>
+	<div
+		role="group"
+		aria-label="Columns"
+		class="flex max-h-44 flex-col gap-0.5 overflow-y-auto rounded-md border p-1.5"
+	>
 		{#each table.columns as column, index (column.name)}
 			{const choice = $derived(shown.get(column.name))}
 			<Field.Field orientation="horizontal" class="min-h-6 gap-2 pl-0.5">
@@ -73,7 +78,7 @@
 	{#if spec.columns.length === 0}
 		<Field.Error>Choose at least one column.</Field.Error>
 	{/if}
-</Field.Set>
+</Field.Field>
 
 <Field.Field>
 	<Field.Title>Rows at the end</Field.Title>
@@ -82,7 +87,7 @@
 		variant="outline"
 		size="sm"
 		spacing={1}
-		class="w-full flex-wrap"
+		class="grid w-full grid-cols-3"
 		aria-label="Rows at the end"
 		bind:value={() => spec.summaries as string[], summarize}
 	>

@@ -102,7 +102,7 @@
 				</Field.Group>
 				<!-- The preview fills its frame but must not stretch it, because a table can have any height. -->
 				<div
-					class="relative h-80 min-w-0 rounded-lg bg-card ring-1 ring-foreground/10 *:absolute *:inset-3 sm:h-full"
+					class="relative h-80 min-w-0 rounded-lg bg-card ring-1 ring-foreground/10 *:absolute *:inset-3 sm:h-auto"
 				>
 					{#if isComplete}
 						<div class="flex flex-col gap-2">
