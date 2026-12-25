@@ -4,6 +4,7 @@ mod browse;
 mod catalog;
 mod categorize;
 mod chart;
+mod clean;
 mod core;
 mod dashboard;
 mod enrich;
@@ -73,6 +74,8 @@ pub fn run() {
             structure::controller::drop_column,
             structure::controller::check_column_type,
             structure::controller::change_column_type,
+            clean::controller::find_duplicates,
+            clean::controller::remove_duplicates,
             browse::controller::open_view,
             browse::controller::fetch_rows,
             browse::controller::close_view,

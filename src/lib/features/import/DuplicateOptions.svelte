@@ -1,11 +1,11 @@
 <script lang="ts">
-	import CheckOption from '#lib/components/CheckOption.svelte';
 	import RadioOption from '#lib/components/RadioOption.svelte';
 	import * as Field from '#lib/components/ui/field/index.ts';
 	import * as RadioGroup from '#lib/components/ui/radio-group/index.ts';
 	import Working from '#lib/components/Working.svelte';
 	import { count, formatNumber } from '#lib/format.ts';
-	import type { Duplicates } from './duplicates.svelte.ts';
+	import CompareOptions from '#lib/features/duplicates/CompareOptions.svelte';
+	import type { Duplicates } from '#lib/features/duplicates/duplicates.svelte.ts';
 
 	interface Props {
 		duplicates: Duplicates;
@@ -57,37 +57,7 @@
 	</Field.Set>
 
 	{#if duplicates.skip}
-		<Field.Set>
-			<Field.Legend variant="label">A row is a duplicate when</Field.Legend>
-			<RadioGroup.Root
-				aria-label="A row is a duplicate when"
-				bind:value={() => duplicates.compareBy, (value) => duplicates.setCompareBy(value)}
-			>
-				<RadioOption value="all">
-					{text.all}
-				</RadioOption>
-				<RadioOption value="chosen">Only these columns are the same</RadioOption>
-			</RadioGroup.Root>
-			{#if duplicates.compareBy === 'chosen'}
-				<div class="flex flex-wrap gap-x-5 gap-y-2 pl-6">
-					{#each duplicates.columns as column (column)}
-						<CheckOption
-							bind:checked={
-								() => duplicates.chosen.includes(column),
-								(checked) =>
-									duplicates.setChosen(
-										checked
-											? [...duplicates.chosen, column]
-											: duplicates.chosen.filter((name) => name !== column)
-									)
-							}
-						>
-							{column}
-						</CheckOption>
-					{/each}
-				</div>
-			{/if}
-		</Field.Set>
+		<CompareOptions {duplicates} all={text.all} />
 	{/if}
 
 	{#if duplicates.checking}

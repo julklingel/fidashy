@@ -11,13 +11,8 @@ use crate::core::database::{self, TableColumn, literal, quote};
 use crate::core::error::{AppError, AppResult};
 use crate::core::linked;
 
-/// The user chose the category of this row.
-const BY_USER: &str = "You";
 /// The category follows from what the user chose for the same kind of row.
 const BY_MEMORY: &str = "Memory";
-/// The user left this row out when others of its kind got a category. It has none, and only the user
-/// can change that. Otherwise the next run would ignore what they wanted.
-pub const SKIPPED: &str = "Skipped";
 /// The AI model chose the category.
 pub const BY_AI: &str = "AI";
 /// The AI model chose the category but is not certain, or found none that fits.
@@ -80,7 +75,7 @@ impl Target {
 
     /// SQL for whether the category of a row may change without the user looking at that row.
     fn is_changeable(&self) -> String {
-        let decided = [BY_USER, SKIPPED].map(literal).join(", ");
+        let decided = [categories::BY_USER, categories::SKIPPED].map(literal).join(", ");
         format!("coalesce({}, '') NOT IN ({decided})", self.origin)
     }
 
@@ -169,7 +164,7 @@ pub fn categorize(state: &AppState, table: &str) -> AppResult<RunOutcome> {
                 literal(BY_MEMORY),
                 target.category,
                 target.origin,
-                literal(SKIPPED),
+                literal(categories::SKIPPED),
                 target.pattern()?,
             ),
             [],
@@ -213,7 +208,7 @@ pub fn assign(state: &AppState, place: &RowPlace, entry_id: Option<&str>) -> App
         &format!(
             "UPDATE {} SET {} WHERE rowid = {}",
             target.table,
-            target.assignment(label.as_ref(), BY_USER),
+            target.assignment(label.as_ref(), categories::BY_USER),
             place.row
         ),
         [],
@@ -367,8 +362,8 @@ pub fn assign_similar(
                 target.table,
                 target.origin,
                 target.category,
-                literal(SKIPPED),
-                literal(BY_USER),
+                literal(categories::SKIPPED),
+                literal(categories::BY_USER),
             ),
             [],
         )?;

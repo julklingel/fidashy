@@ -15,6 +15,12 @@ pub const CATEGORY: &str = "Fidashy category";
 pub const SUBCATEGORY: &str = "Fidashy subcategory";
 pub const ORIGIN: &str = "Categorized by";
 
+/// The user chose the category of this row.
+pub const BY_USER: &str = "You";
+/// The user left this row out when others of its kind got a category. It has none, and only the user
+/// can change that. Otherwise the next run would ignore what they wanted.
+pub const SKIPPED: &str = "Skipped";
+
 /// How the rows of a stored table are categorized.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

@@ -10,6 +10,7 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
+	import RemoveDuplicatesDialog from '#lib/features/duplicates/RemoveDuplicatesDialog.svelte';
 	import { quoted } from '#lib/format.ts';
 	import { useCatalog } from './catalog.svelte.ts';
 
@@ -24,6 +25,7 @@
 
 	let renaming = $state(false);
 	let deleting = $state(false);
+	let cleaning = $state(false);
 	let newName = $state('');
 	let error = $state<string | null>(null);
 
@@ -67,7 +69,7 @@
 	>
 		<EllipsisIcon />
 	</DropdownMenu.Trigger>
-	<DropdownMenu.Content align="end">
+	<DropdownMenu.Content align="end" class="w-auto">
 		<DropdownMenu.Group>
 			{#if table.linked}
 				<DropdownMenu.Item
@@ -75,6 +77,8 @@
 				>
 					Edit links…
 				</DropdownMenu.Item>
+			{:else}
+				<DropdownMenu.Item onSelect={() => (cleaning = true)}>Remove duplicates…</DropdownMenu.Item>
 			{/if}
 			<DropdownMenu.Item onSelect={startRenaming}>Rename…</DropdownMenu.Item>
 			<DropdownMenu.Item variant="destructive" onSelect={() => (deleting = true)}>
@@ -101,6 +105,10 @@
 		</form>
 	</Dialog.Content>
 </Dialog.Root>
+
+{#if cleaning}
+	<RemoveDuplicatesDialog {table} onclose={() => (cleaning = false)} />
+{/if}
 
 <AlertDialog.Root bind:open={deleting}>
 	<AlertDialog.Content>

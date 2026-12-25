@@ -6,6 +6,8 @@ import type {
 	AppendPlan,
 	Dataset,
 	DuplicateCheck,
+	DuplicateRows,
+	DuplicatesPlan,
 	EnrichOutcome,
 	EnrichPlan,
 	JoinCheck,
@@ -74,6 +76,13 @@ export const link = {
 		call<string>('create_linked_table', { name, definition }),
 	update: (name: string, definition: LinkedTable) =>
 		call<void>('update_linked_table', { name, definition })
+};
+
+export const clean = {
+	/** Shows what `removeDuplicates` would do. */
+	findDuplicates: (plan: DuplicatesPlan) => call<DuplicateRows>('find_duplicates', { plan }),
+	/** Returns the number of deleted rows. */
+	removeDuplicates: (plan: DuplicatesPlan) => call<number>('remove_duplicates', { plan })
 };
 
 export const structure = {
