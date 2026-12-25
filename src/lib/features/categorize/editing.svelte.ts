@@ -9,6 +9,7 @@ import {
 import type { TableView } from '#lib/features/browse/table-view.svelte.ts';
 import type { Catalog } from '#lib/features/catalog/catalog.svelte.ts';
 import { count } from '#lib/format.ts';
+import type { Ai } from '#lib/features/ai/ai.svelte.ts';
 import type { Categories } from './categories.svelte.ts';
 import { labelOf } from './results.ts';
 import type { Selection } from './selection.ts';
@@ -46,7 +47,8 @@ export class CategoryEditing {
 		readonly table: string,
 		readonly view: TableView,
 		readonly catalog: Catalog,
-		readonly categories: Categories
+		readonly categories: Categories,
+		readonly ai: Ai
 	) {}
 
 	async countOpen() {
@@ -104,13 +106,27 @@ export class CategoryEditing {
 
 	async run() {
 		await this.#work(async () => {
-			const { categorized } = await api.run(this.table);
+			const { categorized, open } = await api.run(this.table);
 			// Sorting and filters may depend on the new categories.
 			await this.view.open();
 			await this.#show();
-			if (categorized > 0) toast.success(`Categorized ${count(categorized, 'row')}`);
-			else toast.info('None of these rows are known yet. Choose the category of a row first.');
+			if (categorized > 0)
+				toast.success(`Categorized ${count(categorized, 'row')} from your earlier decisions`);
+			if (open === 0) return;
+			if (this.ai.busy) toast.info('The AI model is busy with something else.');
+			else if (this.ai.status?.isInstalled) void this.ai.categorize(this.table);
+			else {
+				toast.info(`${count(open, 'row')} are of a kind that Fidashy does not know yet`, {
+					description: 'Choose their category yourself, or let an AI on this computer do it.',
+					action: { label: 'Set up AI', onClick: () => (this.ai.configuring = true) }
+				});
+			}
 		});
+	}
+
+	/** Shows what the AI model has done so far. */
+	async refresh() {
+		await Promise.all([this.view.reload(), this.countOpen()]);
 	}
 
 	async clearAutomatic() {

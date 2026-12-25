@@ -36,6 +36,14 @@ CREATE TABLE IF NOT EXISTS categories.identifying_columns (
     PRIMARY KEY (table_name, position)
 );
 
+-- More columns that help the AI model, such as the amount.
+CREATE TABLE IF NOT EXISTS categories.context_columns (
+    table_name VARCHAR NOT NULL,
+    position INTEGER NOT NULL,
+    column_name VARCHAR NOT NULL,
+    PRIMARY KEY (table_name, position)
+);
+
 -- What the user decided for a kind of row, see `categorize/pattern.rs`.
 CREATE TABLE IF NOT EXISTS categories.memory (
     list_id VARCHAR NOT NULL,

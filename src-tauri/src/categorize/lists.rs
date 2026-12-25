@@ -184,8 +184,18 @@ fn prepare_table(connection: &Connection, wanted: &Categorization) -> AppResult<
             return Err(AppError::Invalid(format!("“{name}” cannot describe the rows.")));
         }
     }
+    for name in &wanted.context {
+        database::find_column(&columns, name)?;
+        if known.as_ref().is_some_and(|setup| setup.is_result(name)) {
+            return Err(AppError::Invalid(format!("“{name}” cannot describe the rows.")));
+        }
+    }
     if let Some(known) = known {
-        return Ok(Setup { identifying: wanted.identifying.clone(), ..known });
+        return Ok(Setup {
+            identifying: wanted.identifying.clone(),
+            context: wanted.context.clone(),
+            ..known
+        });
     }
 
     let mut names = UniqueNames::default();
@@ -196,6 +206,7 @@ fn prepare_table(connection: &Connection, wanted: &Categorization) -> AppResult<
         table: table.clone(),
         list_id: wanted.list.id.clone(),
         identifying: wanted.identifying.clone(),
+        context: wanted.context.clone(),
         category: names.claim(categories::CATEGORY),
         subcategory: names.claim(categories::SUBCATEGORY),
         origin: names.claim(categories::ORIGIN),
@@ -240,6 +251,16 @@ fn rename(connection: &Connection, before: &CategoryList, after: &CategoryList) 
          AND entry_id NOT IN (SELECT id FROM categories.entries WHERE list_id = ?1)",
         [&before.id],
     )?;
+    // The AI found nothing in the old list that fits these rows, but may do so in the new one.
+    let setups: Vec<_> = categories::all(connection)?
+        .into_iter()
+        .filter(|setup| setup.list_id == before.id)
+        .collect();
+    if before.categories != after.categories {
+        for setup in &setups {
+            super::rows::Target::new(connection, setup.clone())?.forget_unsorted(connection)?;
+        }
+    }
     if changes.is_empty() {
         return Ok(());
     }
@@ -265,7 +286,7 @@ fn rename(connection: &Connection, before: &CategoryList, after: &CategoryList) 
         before.categories.iter().flat_map(|category| &category.subcategories),
         &after.categories.iter().flat_map(|c| c.subcategories.clone()).collect::<Vec<_>>(),
     );
-    for setup in categories::all(connection)?.iter().filter(|setup| setup.list_id == before.id) {
+    for setup in &setups {
         let (category, subcategory, origin) =
             (quote(&setup.category), quote(&setup.subcategory), quote(&setup.origin));
         connection.execute_batch(&format!(

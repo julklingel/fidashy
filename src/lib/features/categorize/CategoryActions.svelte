@@ -1,10 +1,12 @@
 <script lang="ts">
 	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
+	import SquareIcon from '@lucide/svelte/icons/square';
 	import TagsIcon from '@lucide/svelte/icons/tags';
 	import type { Table } from '#lib/api/index.ts';
 	import { Button, buttonVariants } from '#lib/components/ui/button/index.ts';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
-	import { count } from '#lib/format.ts';
+	import { count, formatNumber } from '#lib/format.ts';
+	import { useAi } from '#lib/features/ai/ai.svelte.ts';
 	import CategoriesDialog from './CategoriesDialog.svelte';
 	import { useCategories } from './categories.svelte.ts';
 	import type { CategoryEditing } from './editing.svelte.ts';
@@ -14,17 +16,32 @@
 		editing: CategoryEditing;
 		/** Shows only the rows without a category. */
 		onshowopen: () => void;
+		/** Shows only the rows that the AI is not certain about. */
+		onshowunsure: () => void;
 	}
 
 	/** Sets up the categories of a table and fills them in. */
-	let { table, editing, onshowopen }: Props = $props();
+	let { table, editing, onshowopen, onshowunsure }: Props = $props();
 
 	const categories = useCategories();
+	const ai = useAi();
+	const run = $derived(ai.run?.table === table.name ? ai.run : null);
 	let configuring = $state(false);
 </script>
 
 {#if categories.covers(table)}
-	{#if editing.searching}
+	{#if run}
+		<span class="text-xs text-muted-foreground tabular-nums" role="status">
+			{#if run.progress && run.progress.done > 0}
+				AI sorted {formatNumber(run.progress.done)} of {count(run.progress.total, 'row')}
+			{:else}
+				Starting the AI…
+			{/if}
+		</span>
+		<Button variant="outline" size="sm" disabled={ai.stopping} onclick={() => ai.stop()}>
+			<SquareIcon data-icon="inline-start" /> Stop
+		</Button>
+	{:else if editing.searching}
 		<span class="text-xs text-muted-foreground" role="status">Looking for similar rows…</span>
 	{:else if editing.open}
 		<span class="text-xs text-muted-foreground tabular-nums">
@@ -48,9 +65,14 @@
 				<DropdownMenu.Item disabled={!editing.open} onSelect={onshowopen}>
 					Show rows without a category
 				</DropdownMenu.Item>
-				<DropdownMenu.Item disabled={editing.busy} onSelect={() => editing.clearAutomatic()}>
+				<DropdownMenu.Item onSelect={onshowunsure}>Show rows to check</DropdownMenu.Item>
+				<DropdownMenu.Item
+					disabled={editing.busy || run !== null}
+					onSelect={() => editing.clearAutomatic()}
+				>
 					Remove automatic categories
 				</DropdownMenu.Item>
+				<DropdownMenu.Item onSelect={() => (ai.configuring = true)}>AI model…</DropdownMenu.Item>
 			</DropdownMenu.Group>
 		</DropdownMenu.Content>
 	</DropdownMenu.Root>

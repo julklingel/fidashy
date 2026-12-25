@@ -45,6 +45,11 @@ export class Categories {
 	resultColumns(table: Table): Set<string> {
 		return resultColumns(table, this.#stored.tables);
 	}
+
+	/** The columns that say who chose a category. */
+	originColumns(table: Table): Set<string> {
+		return resultColumns(table, this.#stored.tables, ['origin']);
+	}
 }
 
 export const [useCategories, provideCategories] = createContext<Categories>();

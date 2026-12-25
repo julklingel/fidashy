@@ -17,7 +17,11 @@ const BY_USER: &str = "You";
 const BY_MEMORY: &str = "Memory";
 /// The user left this row out when others of its kind got a category. It has none, and only the user
 /// can change that. Otherwise the next run would ignore what they wanted.
-const SKIPPED: &str = "Skipped";
+pub const SKIPPED: &str = "Skipped";
+/// The AI model chose the category.
+pub const BY_AI: &str = "AI";
+/// The AI model chose the category but is not certain, or found none that fits.
+pub const UNSURE: &str = "Check";
 
 /// More groups than this are no longer a quick check.
 const MAX_SIMILAR: usize = 30;
@@ -27,41 +31,44 @@ const MAX_ROWS: usize = 100;
 const MIN_SIMILARITY: f64 = 0.5;
 
 /// The table being worked on, with its names ready for SQL.
-struct Target {
-    setup: Setup,
-    table: String,
-    category: String,
-    subcategory: String,
-    origin: String,
-    identifying: Vec<TableColumn>,
+pub struct Target {
+    pub setup: Setup,
+    pub table: String,
+    pub category: String,
+    pub subcategory: String,
+    pub origin: String,
+    pub identifying: Vec<TableColumn>,
+    /// More columns for the AI model.
+    pub context: Vec<TableColumn>,
 }
 
 impl Target {
-    fn find(connection: &Connection, table: &str) -> AppResult<Self> {
+    pub fn find(connection: &Connection, table: &str) -> AppResult<Self> {
         let setup = categories::find(connection, table)?
             .ok_or_else(|| AppError::Invalid(format!("“{table}” has no categories yet.")))?;
         Self::new(connection, setup)
     }
 
-    fn new(connection: &Connection, setup: Setup) -> AppResult<Self> {
+    pub fn new(connection: &Connection, setup: Setup) -> AppResult<Self> {
         let columns = database::table_columns(connection, &setup.table)?;
-        let identifying = setup
-            .identifying
-            .iter()
-            .map(|name| database::find_column(&columns, name).cloned())
-            .collect::<AppResult<_>>()?;
+        let find = |names: &[String]| {
+            names.iter().map(|name| database::find_column(&columns, name).cloned()).collect()
+        };
+        let identifying: AppResult<_> = find(&setup.identifying);
+        let context: AppResult<_> = find(&setup.context);
         Ok(Self {
             table: format!("main.{}", quote(&setup.table)),
             category: quote(&setup.category),
             subcategory: quote(&setup.subcategory),
             origin: quote(&setup.origin),
-            identifying,
+            identifying: identifying?,
+            context: context?,
             setup,
         })
     }
 
     /// SQL for the kind of a row.
-    fn pattern(&self) -> AppResult<String> {
+    pub fn pattern(&self) -> AppResult<String> {
         if self.identifying.is_empty() {
             return Err(AppError::Invalid(format!(
                 "Choose the columns that describe the rows of “{}” first.",
@@ -78,7 +85,7 @@ impl Target {
     }
 
     /// SQL for whether a row is of one of these kinds. There has to be at least one.
-    fn is_any_of(&self, patterns: &[String]) -> AppResult<String> {
+    pub fn is_any_of(&self, patterns: &[String]) -> AppResult<String> {
         let columns: Vec<_> = self.identifying.iter().collect();
         let candidates: Vec<_> = patterns.iter().map(|p| pattern::may_have(&columns, p)).collect();
         let known = patterns.iter().map(|pattern| literal(pattern)).collect::<Vec<_>>().join(", ");
@@ -103,6 +110,18 @@ impl Target {
         )
     }
 
+    /// Lets the AI model look again at rows that fit into none of the categories.
+    pub fn forget_unsorted(&self, connection: &Connection) -> AppResult<()> {
+        connection.execute_batch(&format!(
+            "UPDATE {} SET {origin} = NULL WHERE {} IS NULL AND {origin} = {}",
+            self.table,
+            self.category,
+            literal(UNSURE),
+            origin = self.origin,
+        ))?;
+        Ok(())
+    }
+
     fn open(&self, connection: &Connection) -> AppResult<u64> {
         let sql = format!("SELECT count(*) FROM {} WHERE {} IS NULL", self.table, self.category);
         Ok(connection.query_row(&sql, [], |row| row.get(0))?)
@@ -110,7 +129,7 @@ impl Target {
 }
 
 /// The tables with categories behind a table, which are its sources if it is a linked table.
-fn targets(connection: &Connection, table: &str) -> AppResult<Vec<Target>> {
+pub fn targets(connection: &Connection, table: &str) -> AppResult<Vec<Target>> {
     linked::row_sources(connection, table)?
         .into_iter()
         .filter_map(|source| categories::find(connection, &source.table).transpose())
@@ -169,11 +188,11 @@ pub fn clear_automatic(state: &AppState, table: &str) -> AppResult<u64> {
     for target in targets(&transaction, table)? {
         cleared += transaction.execute(
             &format!(
-                "UPDATE {} SET {} WHERE {} = {}",
+                "UPDATE {} SET {} WHERE {} IN ({})",
                 target.table,
                 target.assignment(None, BY_MEMORY),
                 target.origin,
-                literal(BY_MEMORY)
+                [BY_MEMORY, BY_AI, UNSURE].map(literal).join(", "),
             ),
             [],
         )? as u64;
@@ -368,13 +387,31 @@ pub fn assign_similar(
     Ok(changed as u64)
 }
 
-/// Remembers a category for rows to come, without changing any that exist.
+/// Remembers the category of a kind of row. Rows of this kind that already have it are no longer a
+/// guess of the AI model.
 pub fn remember(state: &AppState, table: &str, entry_id: &str, pattern: &str) -> AppResult<()> {
     let mut connection = state.db.writer();
     let transaction = connection.transaction()?;
     let target = Target::find(&transaction, table)?;
-    lists::label(&transaction, &target.setup.list_id, entry_id)?;
-    store_patterns(&transaction, &target.setup.list_id, entry_id, &[pattern.to_string()])?;
+    let label = lists::label(&transaction, &target.setup.list_id, entry_id)?;
+    let patterns = [pattern.to_string()];
+    store_patterns(&transaction, &target.setup.list_id, entry_id, &patterns)?;
+    transaction.execute(
+        &format!(
+            "UPDATE {} SET {origin} = {} WHERE {origin} IN ({}) AND {} = {}
+                 AND {} IS NOT DISTINCT FROM {} AND {}",
+            target.table,
+            literal(BY_MEMORY),
+            [BY_AI, UNSURE].map(literal).join(", "),
+            target.category,
+            literal(&label.category),
+            target.subcategory,
+            label.subcategory.as_ref().map_or("NULL".to_string(), |name| literal(name)),
+            target.is_any_of(&patterns)?,
+            origin = target.origin,
+        ),
+        [],
+    )?;
     transaction.commit()?;
     Ok(())
 }
@@ -436,7 +473,10 @@ mod tests {
     fn save(state: &AppState, table: &str, list: CategoryList) -> AppResult<()> {
         // The column has the name of an internal one, which must not matter.
         let identifying = vec!["pattern".into()];
-        lists::save(state, &Categorization { table: table.into(), list, identifying })
+        lists::save(
+            state,
+            &Categorization { table: table.into(), list, identifying, context: vec![] },
+        )
     }
 
     /// Rows are numbered from 0.

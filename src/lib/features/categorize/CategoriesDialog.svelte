@@ -7,6 +7,7 @@
 		messageOf,
 		type Category,
 		type CategoryList,
+		type Column,
 		type Table
 	} from '#lib/api/index.ts';
 	import CheckOption from '#lib/components/CheckOption.svelte';
@@ -18,7 +19,14 @@
 	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
 	import { quoted } from '#lib/format.ts';
 	import { useCategories } from './categories.svelte.ts';
-	import { describingColumns, removed, suggestDescribing, withoutBlanks } from './results.ts';
+	import {
+		contextColumns,
+		describingColumns,
+		removed,
+		suggestContext,
+		suggestDescribing,
+		withoutBlanks
+	} from './results.ts';
 
 	interface Props {
 		table: Table;
@@ -49,6 +57,9 @@
 	// svelte-ignore state_referenced_locally
 	let list = $state(structuredClone(categories.listOf(table.name) ?? fresh));
 	let identifying = $state(setup?.identifying ?? suggestDescribing(columns));
+	// svelte-ignore state_referenced_locally
+	let context = $state(setup?.context ?? suggestContext(contextColumns(table, setup, identifying)));
+	const others = $derived(contextColumns(table, setup, identifying));
 	let error = $state<string | null>(null);
 	let saving = $state(false);
 
@@ -97,7 +108,8 @@
 			await api.save({
 				table: table.name,
 				list: { ...edited, categories: withoutBlanks(edited.categories) },
-				identifying: $state.snapshot(identifying)
+				identifying: $state.snapshot(identifying),
+				context: others.map(({ name }) => name).filter((name) => context.includes(name))
 			});
 			await categories.refresh();
 			await catalog.refresh();
@@ -141,6 +153,24 @@
 		>
 			<XIcon />
 		</Button>
+	</div>
+{/snippet}
+
+{#snippet columnChoice(choices: Column[], chosen: string[], onchange: (names: string[]) => void)}
+	<div class="flex flex-wrap gap-x-5 gap-y-2">
+		{#each choices as { name } (name)}
+			<CheckOption
+				bind:checked={
+					() => chosen.includes(name),
+					(checked) =>
+						onchange(checked ? [...chosen, name] : chosen.filter((other) => other !== name))
+				}
+			>
+				{name}
+			</CheckOption>
+		{:else}
+			<p class="text-warning">This table has no column with text.</p>
+		{/each}
 	</div>
 {/snippet}
 
@@ -212,24 +242,17 @@
 						Such as the payee and the purpose. Rows with the same words there belong together. Dates
 						and long numbers are ignored.
 					</Field.Description>
-					<div class="flex flex-wrap gap-x-5 gap-y-2">
-						{#each columns as column (column.name)}
-							<CheckOption
-								bind:checked={
-									() => identifying.includes(column.name),
-									(checked) =>
-										(identifying = checked
-											? [...identifying, column.name]
-											: identifying.filter((name) => name !== column.name))
-								}
-							>
-								{column.name}
-							</CheckOption>
-						{:else}
-							<p class="text-warning">This table has no column with text.</p>
-						{/each}
-					</div>
+					{@render columnChoice(columns, identifying, (names) => (identifying = names))}
 				</Field.Set>
+				{#if others.length > 0}
+					<Field.Set>
+						<Field.Legend variant="label">Which other columns may help the AI?</Field.Legend>
+						<Field.Description>
+							Such as the amount and the date. They are only used by the AI model on this computer.
+						</Field.Description>
+						{@render columnChoice(others, context, (names) => (context = names))}
+					</Field.Set>
+				{/if}
 			</Field.Group>
 			{#if missing.length > 0}
 				<p class="text-xs text-warning">

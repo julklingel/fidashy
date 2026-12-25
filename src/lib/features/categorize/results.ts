@@ -1,11 +1,15 @@
 import type { Category, CategoryList, CategorySetup, Column, Table } from '#lib/api/index.ts';
 
-/** Names of the columns with a category or subcategory, also where a linked table shows them. */
-export function resultColumns(table: Table, setups: CategorySetup[]): Set<string> {
+type Role = 'category' | 'subcategory' | 'origin';
+
+/** Names of the columns with a result, also where a linked table shows them. */
+export function resultColumns(
+	table: Table,
+	setups: CategorySetup[],
+	roles: Role[] = ['category', 'subcategory']
+): Set<string> {
 	const isResult = (name: string, column: string) =>
-		setups.some(
-			(setup) => setup.table === name && (setup.category === column || setup.subcategory === column)
-		);
+		setups.some((setup) => setup.table === name && roles.some((role) => setup[role] === column));
 	if (!table.linked) {
 		return new Set(
 			table.columns.map(({ name }) => name).filter((name) => isResult(table.name, name))
@@ -45,6 +49,22 @@ export function suggestDescribing(columns: Column[]): string[] {
 	const telling = text.filter(({ name }) => TELLING.test(name));
 	return (telling.length > 0 ? telling : text.slice(0, 1)).map(({ name }) => name);
 }
+
+/** The columns that can tell the AI model more about a row. */
+export function contextColumns(
+	table: Table,
+	setup: CategorySetup | undefined,
+	identifying: string[]
+): Column[] {
+	const others = setup ? [setup.category, setup.subcategory, setup.origin] : [];
+	return table.columns.filter(({ name }) => ![...others, ...identifying].includes(name));
+}
+
+/** Amounts and dates tell apart what has the same text. */
+export const suggestContext = (columns: Column[]) =>
+	columns
+		.filter(({ type }) => type === 'decimal' || type === 'date' || type === 'timestamp')
+		.map(({ name }) => name);
 
 /** Leaves out entries without a name, which are only there to be filled in. */
 export function withoutBlanks(categories: Category[]): Category[] {

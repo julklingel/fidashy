@@ -27,6 +27,7 @@ import type {
 	View
 } from './types.ts';
 
+export * from './ai.ts';
 export * from './categories.ts';
 export * from './dashboards.ts';
 export * from './filters.ts';

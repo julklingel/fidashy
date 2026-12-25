@@ -15,6 +15,7 @@ const setup: CategorySetup = {
 	identifying: ['Payee'],
 	category: 'Fidashy category',
 	subcategory: 'Fidashy subcategory',
+	context: [],
 	origin: 'Categorized by'
 };
 const bank: Table = {

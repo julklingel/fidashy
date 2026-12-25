@@ -43,7 +43,16 @@ polars = { version = "0.55", default-features = false, features = [
 csv = "1.4"
 encoding_rs = "0.8"
 thiserror = "2"
+# Runs the language model. Without OpenMP, the app needs no extra library on the user's computer.
+llama-cpp-2 = { version = "=0.1.161", default-features = false }
+sha2 = "0.10"
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
+# Trusts the same certificates as the system, which company networks depend on.
+ureq = { version = "3", default-features = false, features = ["platform-verifier", "rustls"] }
 uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+llama-cpp-2 = { version = "=0.1.161", default-features = false, features = ["metal"] }
 
 [dev-dependencies]
 tempfile = "3"

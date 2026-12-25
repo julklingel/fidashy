@@ -1,6 +1,8 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import type { Table } from '#lib/api/index.ts';
 	import { Spinner } from '#lib/components/ui/spinner/index.ts';
+	import { useAi } from '#lib/features/ai/ai.svelte.ts';
 	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
 	import TableMenu from '#lib/features/catalog/TableMenu.svelte';
 	import { useCategories } from '#lib/features/categorize/categories.svelte.ts';
@@ -10,6 +12,7 @@
 	import SimilarDialog from '#lib/features/categorize/SimilarDialog.svelte';
 	import PageHeader from '#lib/features/shell/PageHeader.svelte';
 	import { quoted } from '#lib/format.ts';
+	import { toast } from 'svelte-sonner';
 	import { describeRows, TableView } from './table-view.svelte.ts';
 	import TableRows from './TableRows.svelte';
 
@@ -20,8 +23,9 @@
 	const view = new TableView(table.name);
 
 	const categories = useCategories();
+	const ai = useAi();
 	// svelte-ignore state_referenced_locally
-	const editing = new CategoryEditing(table.name, view, useCatalog(), categories);
+	const editing = new CategoryEditing(table.name, view, useCatalog(), categories, ai);
 	const covered = $derived(categories.covers(table));
 	const editable = $derived(categories.resultColumns(table));
 
@@ -31,6 +35,17 @@
 	$effect(() => {
 		if (covered) void editing.countOpen();
 	});
+
+	// Rows appear while the AI model is still at work.
+	$effect(() => {
+		if (ai.version > 0) void untrack(() => covered && editing.refresh());
+	});
+
+	function showUnsure() {
+		const [column] = categories.originColumns(table);
+		if (column) void list?.filter([{ column, operator: 'equals', values: ['Check'] }]);
+		else toast.info('This linked table does not show who chose a category.');
+	}
 
 	function showOpen() {
 		const [column] = editable;
@@ -46,7 +61,7 @@
 <PageHeader title={table.name} {detail}>
 	{#snippet actions()}
 		{#if view.busy}<Spinner class="text-muted-foreground" />{/if}
-		<CategoryActions {table} {editing} onshowopen={showOpen} />
+		<CategoryActions {table} {editing} onshowopen={showOpen} onshowunsure={showUnsure} />
 		<TableMenu {table} />
 	{/snippet}
 </PageHeader>

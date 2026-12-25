@@ -1,3 +1,4 @@
+import { Channel } from '@tauri-apps/api/core';
 import { call } from './client.ts';
 import type { Row } from './types.ts';
 
@@ -23,6 +24,8 @@ export interface CategorySetup {
 	listId: string;
 	/** The columns that say what a row is about. */
 	identifying: string[];
+	/** More columns that help the AI model, such as the amount. */
+	context: string[];
 	/** The columns that hold the category, the subcategory and who chose them. */
 	category: string;
 	subcategory: string;
@@ -38,6 +41,19 @@ export interface Categorization {
 	table: string;
 	list: CategoryList;
 	identifying: string[];
+	context: string[];
+}
+
+/** How far a run of the AI model is. All numbers are rows. */
+export interface AiProgress {
+	done: number;
+	total: number;
+	/** Rows with a category that the model is certain about. */
+	categorized: number;
+	/** Rows with a category that the user should check. The rest of `done` fits into none. */
+	unsure: number;
+	/** Whether the user ended the run early. */
+	stopped: boolean;
 }
 
 /** A stored row. For a linked table, it is in one of the sources. */
@@ -82,6 +98,9 @@ export const categories = {
 	save: (categorization: Categorization) => call<void>('save_categories', { categorization }),
 	countOpen: (table: string) => call<number>('count_open_rows', { table }),
 	run: (table: string) => call<RunOutcome>('categorize_rows', { table }),
+	/** Sorts what `run` leaves open. This can take long, and `ai.stop` ends it. */
+	runAi: (table: string, onProgress: (progress: AiProgress) => void) =>
+		call<AiProgress>('categorize_with_ai', { table, onProgress: new Channel(onProgress) }),
 	/** Returns the number of rows that lost their category. */
 	clearAutomatic: (table: string) => call<number>('clear_automatic_categories', { table }),
 	/** `null` removes the category. */

@@ -1,7 +1,9 @@
 use tauri::State;
+use tauri::ipc::Channel;
 
-use super::model::{Categories, Categorization, RowPlace, RunOutcome, SimilarRows};
-use super::{lists, rows};
+use super::model::{AiProgress, Categories, Categorization, RowPlace, RunOutcome, SimilarRows};
+use super::{lists, rows, run};
+use crate::ai::{Ai, Helper};
 use crate::core::{AppState, error::AppResult, run_blocking};
 
 #[tauri::command]
@@ -32,6 +34,33 @@ pub async fn count_open_rows(state: State<'_, AppState>, table: String) -> AppRe
 pub async fn categorize_rows(state: State<'_, AppState>, table: String) -> AppResult<RunOutcome> {
     let state = state.inner().clone();
     run_blocking(move || rows::categorize(&state, &table)).await
+}
+
+/// Lets the AI model sort the rows that are still open. This can take long, and `stop_ai` ends it.
+#[tauri::command]
+pub async fn categorize_with_ai(
+    state: State<'_, AppState>,
+    ai: State<'_, Ai>,
+    table: String,
+    on_progress: Channel<AiProgress>,
+) -> AppResult<AiProgress> {
+    let (state, ai) = (state.inner().clone(), ai.inner().clone());
+    run_blocking(move || {
+        let model = ai.installed()?;
+        ai.run(|task| {
+            run::run(
+                &state,
+                &table,
+                task,
+                || Helper::start(&model, task),
+                |progress| {
+                    // The window may be gone.
+                    let _ = on_progress.send(progress);
+                },
+            )
+        })
+    })
+    .await
 }
 
 #[tauri::command]

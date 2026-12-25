@@ -6,7 +6,8 @@ stays on your computer.
 
 ## Development
 
-You need Node.js 22.17 or later, pnpm, Rust 1.95 or later (`rustup update stable`), and the
+You need Node.js 22.17 or later, pnpm, Rust 1.95 or later (`rustup update stable`), CMake and
+Clang for the AI model (`brew install cmake` on a Mac, where Clang comes with Xcode), and the
 [system dependencies of Tauri](https://v2.tauri.app/start/prerequisites/).
 
 ```sh
@@ -15,7 +16,7 @@ pnpm tauri dev      # run the app
 pnpm tauri build    # build an installer
 ```
 
-The first build compiles DuckDB and Polars with optimisations and takes a while. Later builds only
+The first build compiles DuckDB, Polars and llama.cpp with optimisations and takes a while. Later builds only
 compile the app itself.
 
 ```sh
@@ -56,6 +57,7 @@ Each feature is a module with the same parts:
 | Module       | Job                                                                                                |
 | ------------ | -------------------------------------------------------------------------------------------------- |
 | `core`       | Database, staging, column types, key matching, duplicates, filters, linked tables. No feature code |
+| `ai`         | Downloads and runs the language model that picks from a list of options                            |
 | `analysis`   | Reads a CSV file and finds its layout and column types                                             |
 | `merge`      | Suggests and runs a merge of several files                                                         |
 | `enrich`     | Appends all or only new rows to a table, or matches rows on a key                                  |
@@ -132,6 +134,21 @@ source appear at once and nothing has to be copied.
 - Renaming a category updates the rows of all tables with that list and the filters that use it.
 - Changes of values call `catalog.valuesChanged()` instead of `catalog.refresh()`. Charts update as
   well, but the open table keeps its place.
+
+### Local AI
+
+- `categorize/run.rs` asks the model about kinds of rows that nothing is known about, once per kind and
+  the largest first. A question has the row, the range of the context columns, and similar kinds from
+  the memory as examples. Answers with a chance below 90% are marked `Check`.
+- The model never writes text. `ai/helper.rs` compares how likely the label of each category is as the
+  next word, so it can only pick a category from the list or none. Text from the table is read without
+  control tokens and cannot give instructions.
+- The model runs in a helper process: the app starts itself with a special argument and talks to it
+  over standard input and output. A crash cannot take the app down, and the memory is free after a run.
+- Tests use a fake `Judge`. To test the real model, download it in the app and run
+  `FIDASHY_MODEL=<path of the .gguf file> cargo test the_model -- --ignored`.
+- The download is the only network access. `ai/download.rs` has the address and the checksum of the
+  file.
 
 ### Frontend: `src/lib`
 

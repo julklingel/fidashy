@@ -6,6 +6,8 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.ts';
+	import { Ai, provideAi } from '#lib/features/ai/ai.svelte.ts';
+	import ModelDialog from '#lib/features/ai/ModelDialog.svelte';
 	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
 	import { announceChanges } from '#lib/features/catalog/changes.ts';
 	import { Categories, provideCategories } from '#lib/features/categorize/categories.svelte.ts';
@@ -23,6 +25,7 @@
 
 	const catalog = useCatalog();
 	const categories = provideCategories(new Categories());
+	void provideAi(new Ai(() => catalog.valuesChanged())).refresh();
 	const session = provideImportSession(new ImportSession(catalog));
 	const loading = catalog.refresh();
 
@@ -66,4 +69,5 @@
 			</div>
 		{/if}
 	</main>
+	<ModelDialog />
 </Sidebar.Provider>

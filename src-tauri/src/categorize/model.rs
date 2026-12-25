@@ -36,6 +36,21 @@ pub struct Categorization {
     pub table: String,
     pub list: CategoryList,
     pub identifying: Vec<String>,
+    pub context: Vec<String>,
+}
+
+/// How far a run of the AI model is. All numbers are rows.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiProgress {
+    pub done: u64,
+    pub total: u64,
+    /// Rows with a category that the model is certain about.
+    pub categorized: u64,
+    /// Rows with a category that the user should check. The rest of `done` fits into none.
+    pub unsure: u64,
+    /// Whether the user ended the run early.
+    pub stopped: bool,
 }
 
 /// A stored row, as `browse` locates it.
