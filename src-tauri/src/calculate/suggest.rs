@@ -4,6 +4,7 @@ use super::model::CalculatedColumn;
 use super::service;
 use crate::ai::{Task, Writer};
 use crate::core::AppState;
+use crate::core::columns::ColumnType;
 use crate::core::database::{self, TableColumn};
 use crate::core::error::{AppError, AppResult};
 use crate::core::formula::{self, FUNCTIONS};
@@ -14,6 +15,18 @@ const ATTEMPTS: usize = 3;
 const MAX_WISH_LENGTH: usize = 1_000;
 /// Characters for what is in the columns. Further columns are only listed by name.
 const MAX_DESCRIPTIONS: usize = 8_000;
+/// Shows how functions and operators go together. There is no `FORMAT`, which the model would use
+/// for some of these.
+const COMMON: [(&str, &str); 8] = [
+    ("Text in front of a number, such as No. 7", r#""No. " & [Number]"#),
+    ("Quarter such as Q1", r#""Q" & QUARTER([Date])"#),
+    ("Year and month such as 202401", "YEAR([Date]) * 100 + MONTH([Date])"),
+    ("Month and year such as 1/2024", r#"MONTH([Date]) & "/" & YEAR([Date])"#),
+    ("Net amount of a gross amount with 19% tax, rounded", "ROUND([Number] / (1 + 19 / 100), 2)"),
+    ("A week later. Dates count in days", "[Date] + 7"),
+    ("Weekend or not", r#"IF(WEEKDAY([Date], 2) >= 6, "Weekend", "Weekday")"#),
+    ("Last day of the month", "DATE(YEAR([Date]), MONTH([Date]) + 1, 1) - 1"),
+];
 /// What the model writes if there is no formula for the wish.
 const IMPOSSIBLE: &str = "IMPOSSIBLE";
 
@@ -103,6 +116,7 @@ fn request(columns: &[TableColumn], descriptions: &[String], present: &str, wish
         "Write a DAX formula for a calculated column of a table. The formula is worked out for \
          each row on its own. The table has these columns:\n",
     );
+    let example = |formula: &str| with_columns(formula, columns);
     let mut length = 0;
     for (column, description) in columns.iter().zip(descriptions) {
         text.push_str(&format!("[{}]", column.name.replace(']', "]]")));
@@ -114,7 +128,11 @@ fn request(columns: &[TableColumn], descriptions: &[String], present: &str, wish
     }
     text.push_str("\nThere are only these functions, each with an example:\n");
     for function in FUNCTIONS {
-        text.push_str(&format!("{}: {}\n", function.example, function.description));
+        text.push_str(&format!("{}: {}\n", example(function.example), function.description));
+    }
+    text.push_str("\nFormulas that are often needed:\n");
+    for (meaning, formula) in COMMON {
+        text.push_str(&format!("{meaning}: {}\n", example(formula)));
     }
     text.push_str(&format!(
         "\nThe operators are + - * / ^ & = <> < <= > >= && || NOT, and IN {{\"A\", \"B\"}} for one \
@@ -125,9 +143,10 @@ fn request(columns: &[TableColumn], descriptions: &[String], present: &str, wish
          - For more than two cases, use SWITCH(TRUE(), condition, value, condition, value, value \
          for all others). The first condition that is true counts.\n\
          - All values that a formula can give have the same type. BLANK() fits every type.\n\
-         - Do only what is asked for. Keep the formula short.\n\
-         - Answer {IMPOSSIBLE} if the request needs values of other rows, such as a total of the \
-         whole column, or if no column has what it needs.\n\n"
+         - Do everything that is asked for, such as rounding, and nothing else.\n\
+         - A formula cannot see other rows, so there is no total, average, count or rank of a \
+         column, and no row before. Answer {IMPOSSIBLE} if the request needs one of these, or \
+         something that no column has.\n\n"
     ));
     if !present.trim().is_empty() {
         text.push_str(&format!(
@@ -137,6 +156,21 @@ fn request(columns: &[TableColumn], descriptions: &[String], present: &str, wish
     }
     text.push_str(&format!("Answer with the formula only. The request is:\n{wish}"));
     text
+}
+
+/// An example with columns of the table, as far as it has some that fit. The model would otherwise
+/// look for columns with the names in the examples.
+fn with_columns(example: &str, columns: &[TableColumn]) -> String {
+    let fits = |placeholder: &str, kind: ColumnType| match placeholder {
+        "Text" => kind == ColumnType::Text,
+        "Number" => matches!(kind, ColumnType::Decimal | ColumnType::Integer),
+        _ => matches!(kind, ColumnType::Date | ColumnType::Timestamp),
+    };
+    let name = |placeholder: &str| {
+        let column = columns.iter().find(|column| fits(placeholder, column.kind));
+        column.map_or_else(|| placeholder.to_string(), |column| column.name.clone())
+    };
+    formula::rename_columns(example, name).unwrap_or_else(|_| example.to_string())
 }
 
 #[cfg(test)]
@@ -210,11 +244,28 @@ mod tests {
         let [asked] = &asked[..] else { panic!("{asked:?}") };
         assert!(asked.contains("\n[direction]: text, such as \"Ausgang\", \"Eingang\"\n"));
         assert!(asked.contains("\n[amount]: whole number, from 4 to 10\n"), "{asked}");
-        assert!(asked.contains("\nABS([Number]): The number without its sign.\n"));
+        assert!(asked.contains("\nABS([amount]): The number without its sign.\n"));
         assert!(asked.ends_with("The request is:\noutgoing is negative"));
+        // The table has no date.
+        assert!(asked.contains("\nYEAR([Date]): The year of a date.\n"));
         assert!(!asked.contains("so far"));
         let (_, asked) = ask(&state, &column("[amount] * 2"), &[SIGNED]);
         assert!(asked[0].contains("so far. The request can be a change to it:\n[amount] * 2\n"));
+    }
+
+    #[test]
+    fn common_formulas_work() {
+        let (state, _dir) = testing::state();
+        let sql = "CREATE TABLE bank AS SELECT 7 AS \"Number\", DATE '2024-01-15' AS \"Date\"";
+        state.db.writer().execute_batch(sql).unwrap();
+        let result = |formula: &str| {
+            service::check(&state, &column(formula)).unwrap().rows[0].last().cloned().flatten()
+        };
+        let results: Vec<_> = COMMON.iter().map(|(_, formula)| result(formula).unwrap()).collect();
+        assert_eq!(
+            results,
+            ["No. 7", "Q1", "202401", "1/2024", "5.88", "2024-01-22", "Weekday", "2024-01-31"]
+        );
     }
 
     #[test]
@@ -247,5 +298,102 @@ mod tests {
         task.stop();
         let start = || -> AppResult<Fake> { Err(AppError::Internal("gone".into())) };
         assert_eq!(suggest(&state, &column(""), "x", &task, start).unwrap(), None);
+    }
+
+    /// Set `FIDASHY_MODEL` to the path of the model. The results count, because there are many ways
+    /// to write a formula.
+    #[test]
+    #[ignore = "needs the model"]
+    fn the_model_writes_formulas() {
+        let (state, _dir) = testing::state();
+        let sql = "CREATE TABLE bank AS SELECT * FROM (VALUES
+                 ('OUT', 'Miete Lager', 1200.0::DOUBLE, DATE '2024-01-31', 19, NULL),
+                 ('IN', 'Rechnung 12', 80.5, DATE '2024-05-02', 7, 'EUR'),
+                 ('FEE', 'Kontoführung', 4.9, DATE '2023-12-24', 0, 'USD')
+             ) t(\"Richtung\", \"Text\", \"Betrag\", \"Datum\", \"MwSt %\", \"Währung\")";
+        state.db.writer().execute_batch(sql).unwrap();
+        let cases: &[(&str, &str, [&str; 3])] = &[
+            ("", "If the direction is OUT, multiply the amount by -1", ["-1200.0", "80.5", "4.9"]),
+            ("", "Ausgänge und Gebühren sollen negativ sein", ["-1200.0", "80.5", "-4.9"]),
+            (
+                "",
+                "if direction is OUT then negative amount, if it is FEE then 0, otherwise amount",
+                ["-1200.0", "80.5", "0.0"],
+            ),
+            (
+                "",
+                "Label the amount: above 1000 is large, 50 to 1000 is medium, the rest is small",
+                ["large", "medium", "small"],
+            ),
+            (
+                "",
+                "large when outgoing and above 500, small when outgoing otherwise, fee for fees, \
+                 income for everything that comes in",
+                ["large", "income", "fee"],
+            ),
+            ("", "Jahr und Monat als Zahl, zum Beispiel 202401", ["202401", "202405", "202312"]),
+            ("", "Quarter with a Q in front, like Q1", ["Q1", "Q2", "Q4"]),
+            (
+                "",
+                "Amount without VAT, the amount includes it. Round to 2 places",
+                ["1008.4", "75.23", "4.9"],
+            ),
+            ("", "Wenn die Währung fehlt, nimm EUR", ["EUR", "EUR", "USD"]),
+            ("", "true if the text contains miete", ["true", "false", "false"]),
+            ("", "The first three letters of the text in capitals", ["MIE", "REC", "KON"]),
+            ("", "Weekend or weekday", ["weekday", "weekday", "weekend"]),
+            ("", "Betrag plus Mehrwertsteuer, auf 2 Stellen gerundet", ["1428.0", "86.14", "4.9"]),
+            ("", "30 days after the date", ["2024-03-01", "2024-06-01", "2024-01-23"]),
+            ("", "Date of the day before", ["2024-01-30", "2024-05-01", "2023-12-23"]),
+            (
+                "",
+                "Show the word fixed if the text contains Miete or Konto, otherwise variable",
+                ["fixed", "variable", "fixed"],
+            ),
+            (
+                "",
+                "Betrag mal 1,1 wenn die Währung nicht USD ist, sonst den Betrag. Auf 2 Stellen runden",
+                ["1320.0", "88.55", "4.9"],
+            ),
+            ("", "Month and year with a slash, like 1/2024", ["1/2024", "5/2024", "12/2023"]),
+            (
+                "IF([Richtung] = \"OUT\", [Betrag] * -1, [Betrag])",
+                "also make FEE negative",
+                ["-1200.0", "80.5", "-4.9"],
+            ),
+        ];
+        let failed = crate::ai::with_model(|model| {
+            let run = |model: &mut (dyn Writer + '_), present: &str, wish: &str| {
+                let started = std::time::Instant::now();
+                let column = column(present);
+                let start = || Ok(model);
+                let result = suggest(&state, &column, wish, &Task::default(), start);
+                println!("{wish}\n  {result:?} {:?}", started.elapsed());
+                result.map(Option::unwrap)
+            };
+            let mut failed = 0;
+            for (present, wish, expected) in cases {
+                let values = run(&mut *model, present, wish).and_then(|formula| {
+                    service::check(&state, &column(&formula)).map(|check| {
+                        check
+                            .rows
+                            .into_iter()
+                            .map(|mut row| row.pop().flatten().map(|value| value.to_lowercase()))
+                            .collect()
+                    })
+                });
+                let values: Vec<_> = values.unwrap_or_default();
+                if values != expected.map(|value| Some(value.to_lowercase())) {
+                    println!("  WRONG {values:?}");
+                    failed += 1;
+                }
+            }
+            for wish in ["Share of the total of all rows", "The age of the customer"] {
+                failed += usize::from(run(&mut *model, "", wish).is_ok());
+            }
+            failed
+        });
+        // The user checks the results, so a wrong one is not the end.
+        assert!(failed <= 2, "{failed} wrong formulas");
     }
 }

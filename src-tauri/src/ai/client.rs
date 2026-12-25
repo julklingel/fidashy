@@ -68,8 +68,8 @@ impl Helper {
 }
 
 impl Judge for Helper {
-    fn choose_from(&mut self, task: &str, options: &[String]) -> AppResult<()> {
-        self.send(&Request::Options { task: task.into(), options: options.to_vec() })?;
+    fn choose_from(&mut self, options: &[String]) -> AppResult<()> {
+        self.send(&Request::Options(options.to_vec()))?;
         self.expect_ready()
     }
 

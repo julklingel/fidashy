@@ -31,6 +31,9 @@ const MAX_TEXT: usize = 1500;
 /// A longer text says nothing more about its category.
 const MAX_QUESTION: usize = 700;
 
+const INTRO: &str = "Sort a row of a table into one category. Most tables list payments, in English \
+                     or German. A negative amount is money that was paid, a positive amount is \
+                     money that was received.\n\nCategories:\n";
 /// How the model expects a request, and where its answer starts. The empty thought keeps it from
 /// thinking first.
 const START: &str = "<|im_start|>user\n";
@@ -77,9 +80,7 @@ fn serve(
     send(&mut output, &Response::Ready)?;
     for line in input.lines() {
         let response = match serde_json::from_str(&line?)? {
-            Request::Options { task, options } => {
-                model.choose_from(&task, &options).map(|()| Response::Ready)
-            }
+            Request::Options(options) => model.choose_from(&options).map(|()| Response::Ready),
             Request::Questions(questions) => model.ask(&questions).map(Response::Answers),
             Request::Write { request, grammar } => {
                 let mut sent = Ok(());
@@ -230,10 +231,10 @@ impl<'a> ModelJudge<'a> {
 }
 
 impl Judge for ModelJudge<'_> {
-    fn choose_from(&mut self, task: &str, options: &[String]) -> AppResult<()> {
+    fn choose_from(&mut self, options: &[String]) -> AppResult<()> {
         self.options = 0;
         if options.len() >= self.labels.len() {
-            return Err(AppError::invalid("There are too many options for the AI."));
+            return Err(AppError::invalid("There are too many categories for the AI."));
         }
         let list: String = options
             .iter()
@@ -243,10 +244,10 @@ impl Judge for ModelJudge<'_> {
             .map(|(option, (label, _))| format!("{label}. {option}\n"))
             .collect();
         let mut tokens = self.template(START);
-        tokens.extend(self.plain(&format!("{task}\n{list}\nAnswer with the letters only.\n\n")));
+        tokens.extend(self.plain(&format!("{INTRO}{list}\nAnswer with the letters only.\n\n")));
         // Every question still has to fit.
         if tokens.len() + 2 * MAX_QUESTION > CONTEXT {
-            return Err(AppError::invalid("The texts of the options are too long for the AI."));
+            return Err(AppError::invalid("The categories are too long for the AI."));
         }
         self.read(&tokens)?;
         self.shared = tokens.len();
@@ -256,7 +257,7 @@ impl Judge for ModelJudge<'_> {
 
     fn ask(&mut self, questions: &[Question]) -> AppResult<Vec<Vec<f32>>> {
         if self.options == 0 {
-            return Err(AppError::invalid("There are no options to choose from."));
+            return Err(AppError::invalid("There are no categories to choose from."));
         }
         let questions: Vec<_> = questions.iter().map(|question| self.question(question)).collect();
         let mut answers = Vec::with_capacity(questions.len());
@@ -333,6 +334,16 @@ fn failure(error: impl std::fmt::Display) -> AppError {
     AppError::Internal(format!("The AI model could not be used: {error}"))
 }
 
+/// Gives a test the real model, whose path is in `FIDASHY_MODEL`.
+#[cfg(test)]
+pub fn with_model<T>(test: impl FnOnce(&mut (dyn Writer + '_)) -> T) -> T {
+    let path = std::env::var_os("FIDASHY_MODEL").expect("path of the model");
+    let mut backend = LlamaBackend::init().unwrap();
+    backend.void_logs();
+    let model = LlamaModel::load_from_file(&backend, path, &LlamaModelParams::default()).unwrap();
+    test(&mut ModelJudge::new(&backend, &model).unwrap())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -342,7 +353,7 @@ mod tests {
     struct Echo(Vec<String>);
 
     impl Judge for Echo {
-        fn choose_from(&mut self, _: &str, options: &[String]) -> AppResult<()> {
+        fn choose_from(&mut self, options: &[String]) -> AppResult<()> {
             if options.is_empty() {
                 return Err(AppError::invalid("empty"));
             }
@@ -378,8 +389,8 @@ mod tests {
             examples: vec![Example { text: "line\nbreak".into(), option: 0 }],
         };
         let input: String = [
-            Request::Options { task: "t".into(), options: vec![] },
-            Request::Options { task: "t".into(), options: vec!["a".into(), "b".into()] },
+            Request::Options(vec![]),
+            Request::Options(vec!["a".into(), "b".into()]),
             Request::Questions(vec![question("b"), question("a")]),
             Request::Write { request: "x".into(), grammar: "y\n".into() },
         ]
@@ -421,8 +432,7 @@ mod tests {
         assert!(judge.labels.len() > 100, "{}", judge.labels.len());
         assert!(judge.ask(&[]).is_err());
         let options = ["Rent", "Insurance", "Insurance: Car insurance", "Energy"];
-        let task = "Sort a payment into one category.\n\nCategories:";
-        judge.choose_from(task, &options.map(String::from)).unwrap();
+        judge.choose_from(&options.map(String::from)).unwrap();
         let ask = |text: &str| Question { text: text.into(), examples: vec![] };
         let long = format!("{} Stadtwerke Köln Strom Abschlag", "x ".repeat(3 * MAX_QUESTION));
         let mut questions = vec![
@@ -450,7 +460,7 @@ mod tests {
         options.extend((0..40).map(|number| {
             format!("Project {number} ({})", "Tools and paint for this project ".repeat(5))
         }));
-        judge.choose_from(task, &options).unwrap();
+        judge.choose_from(&options).unwrap();
         assert!(judge.shared > CONTEXT / PARALLEL, "{}", judge.shared);
         let answers = judge.ask(&questions[..1]).unwrap();
         assert!(answers[0].len() == 43 && answers[0][1] > 0.5, "{answers:?}");

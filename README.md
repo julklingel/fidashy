@@ -57,7 +57,7 @@ Each feature is a module with the same parts:
 | Module       | Job                                                                                                          |
 | ------------ | ------------------------------------------------------------------------------------------------------------ |
 | `core`       | Database, staging, column types, key matching, duplicates, filters, formulas, linked tables. No feature code |
-| `ai`         | Downloads and runs the language model that picks from a list of options                                      |
+| `ai`         | Downloads and runs the language model that picks from a list of options or writes in a given form            |
 | `analysis`   | Reads a CSV file and finds its layout and column types                                                       |
 | `merge`      | Suggests and runs a merge of several files                                                                   |
 | `enrich`     | Appends all or only new rows to a table, or matches rows on a key                                            |
@@ -177,10 +177,18 @@ a row.
 - `categorize/suggest.rs` lets the model write new categories for the 60 most telling kinds of rows. A
   grammar fixes the form of the text. The suggestions are a draft in the interface until the user saves
   them.
+- `calculate/suggest.rs` turns a description into a formula. The model sees the columns with typical
+  values (`core/samples.rs`), all functions, and some common formulas. `core/formula/grammar.rs` makes a
+  grammar from the functions and columns, so the model cannot make up others. Each formula is tried
+  on the first rows, and a mistake goes back to the model, up to three times in all. The user sees the
+  result and saves it.
+- `link/suggest.rs` pairs columns of a linked table whose names differ. The interface pairs the same names
+  before, which also works without the model. Only columns with types that fit can become a pair.
 - The model runs in a helper process: the app starts itself with a special argument and talks to it
   over standard input and output. A crash cannot take the app down, and the memory is free after a run.
-- Tests use a fake `Judge`. To test the real model, download it in the app and run
-  `FIDASHY_MODEL=<path of the .gguf file> cargo test the_model -- --ignored`.
+- Tests use a fake `Judge` or `Writer`. To test the real model, download it in the app and run
+  `FIDASHY_MODEL=<path of the .gguf file> cargo test the_model -- --ignored --test-threads 1`. Run these
+  after a change to what the model reads, because a few words can make the results better or worse.
 - The download is the only network access. `ai/download.rs` has the address and the checksum of the
   file.
 

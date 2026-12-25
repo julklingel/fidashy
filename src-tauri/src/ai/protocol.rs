@@ -6,9 +6,8 @@ use crate::core::error::AppResult;
 
 /// Picks one of several options for a text. Tests have one that needs no model.
 pub trait Judge {
-    /// Sets the options of all questions that follow. `task` says what to choose, and comes right
-    /// before the list.
-    fn choose_from(&mut self, task: &str, options: &[String]) -> AppResult<()>;
+    /// Sets the options of all questions that follow.
+    fn choose_from(&mut self, options: &[String]) -> AppResult<()>;
 
     /// Returns for each question how likely each option is. The last number is for “none of them”.
     fn ask(&mut self, questions: &[Question]) -> AppResult<Vec<Vec<f32>>>;
@@ -41,7 +40,7 @@ pub struct Example {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Request {
-    Options { task: String, options: Vec<String> },
+    Options(Vec<String>),
     Questions(Vec<Question>),
     Write { request: String, grammar: String },
 }
@@ -55,4 +54,17 @@ pub enum Response {
     Answers(Vec<Vec<f32>>),
     /// Written for the user.
     Failed(String),
+}
+
+/// Lets several runs in a test share a model, because loading it takes long.
+#[cfg(test)]
+impl Writer for &mut (dyn Writer + '_) {
+    fn write(
+        &mut self,
+        request: &str,
+        grammar: &str,
+        on_text: &mut dyn FnMut(&str),
+    ) -> AppResult<()> {
+        (**self).write(request, grammar, on_text)
+    }
 }

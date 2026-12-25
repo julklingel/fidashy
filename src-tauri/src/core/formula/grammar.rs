@@ -3,6 +3,7 @@
 
 use super::functions::{FUNCTIONS, Function, UNITS};
 use crate::core::database::TableColumn;
+use crate::core::grammar::literal;
 
 /// A grammar in the GBNF format of llama.cpp. Its rule for a formula is `formula`, and `root` is up
 /// to the caller. What fits can still have mistakes, such as a sum of texts.
@@ -10,10 +11,10 @@ pub fn grammar(columns: &[TableColumn]) -> String {
     let calls = FUNCTIONS.iter().map(call).collect::<Vec<_>>().join(" | ");
     let columns = columns
         .iter()
-        .map(|column| quoted(&format!("[{}]", column.name.replace(']', "]]"))))
+        .map(|column| literal(&format!("[{}]", column.name.replace(']', "]]"))))
         .collect::<Vec<_>>()
         .join(" | ");
-    let units = UNITS.map(quoted).join(" | ");
+    let units = UNITS.map(literal).join(" | ");
     format!(
         r#"formula ::= operand (operator operand)*
 operand ::= "NOT "? "-"? value (" IN {{" constant (", " constant)* "}}")?
@@ -32,7 +33,7 @@ next ::= "," (" " | "\n" " "{{0,24}})
 }
 
 fn call(function: &Function) -> String {
-    let name = quoted(&format!("{}(", function.name));
+    let name = literal(&format!("{}(", function.name));
     if function.name == "DATEDIFF" {
         return format!(r#"{name} start formula next formula next unit start ")""#);
     }
@@ -44,22 +45,6 @@ fn call(function: &Function) -> String {
             format!(r#"{name} start formula (next formula){{{},{most}}} start ")""#, least - 1)
         }
     }
-}
-
-/// A literal of the grammar.
-fn quoted(text: &str) -> String {
-    let mut result = String::from("\"");
-    for character in text.chars() {
-        match character {
-            '"' | '\\' => result.extend(['\\', character]),
-            '\n' => result.push_str("\\n"),
-            '\r' => result.push_str("\\r"),
-            '\t' => result.push_str("\\t"),
-            character => result.push(character),
-        }
-    }
-    result.push('"');
-    result
 }
 
 #[cfg(test)]

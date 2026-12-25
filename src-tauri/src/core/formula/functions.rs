@@ -372,7 +372,7 @@ pub const FUNCTIONS: &[Function] = &[
         name: "WEEKDAY",
         group: Group::Dates,
         example: "WEEKDAY([Date], 2)",
-        description: "The day of the week. With 2, Monday is 1. With 1, Sunday is 1.",
+        description: "The day of the week. With 2, Monday is 1 and Sunday is 7. With 1, Sunday is 1.",
         arguments: (1, 2),
         build: |c, a| {
             let date = c.date(&a[0], "WEEKDAY")?.sql;

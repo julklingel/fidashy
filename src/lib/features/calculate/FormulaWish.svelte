@@ -24,6 +24,8 @@
 	const ai = useAi();
 	let wish = $state('');
 	let writing = $state(false);
+	/** The formula that the AI wrote last. */
+	let written = $state<string | null>(null);
 	onDestroy(() => writing && void ai.stop());
 
 	async function write() {
@@ -31,7 +33,9 @@
 		writing = true;
 		const formula = await ai.help(() => draft.suggest(wish));
 		writing = false;
-		if (formula !== null) onwritten(formula);
+		if (formula === null) return;
+		written = formula;
+		onwritten(formula);
 	}
 
 	/** Enter asks the AI. A new line needs Shift, as in a chat. */
@@ -69,6 +73,8 @@
 	<Field.Description id="{id}-help" class="flex items-center gap-1.5" aria-live="polite">
 		{#if writing}
 			<Spinner class="size-3" /> The AI is writing the formula. This can take a minute.
+		{:else if written !== null && written === draft.formula}
+			The AI wrote this formula. It can make mistakes, so check the first rows below.
 		{:else if ai.busy}
 			The AI model is busy with something else.
 		{:else if ai.status?.isInstalled}

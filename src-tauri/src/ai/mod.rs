@@ -18,6 +18,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 pub use client::Helper;
 pub use helper::run_if_requested;
+#[cfg(test)]
+pub use helper::with_model;
 pub use protocol::{Example, Judge, Question, Writer};
 
 use crate::core::error::{AppError, AppResult};
