@@ -1,4 +1,5 @@
 import { call } from './client.ts';
+import type { Row } from './types.ts';
 
 /** Mirrors `categorize/model.rs` and `core/categories.rs` in `src-tauri/src`. */
 
@@ -55,16 +56,24 @@ export interface RunOutcome {
 export interface SimilarRows {
 	/** Identifies the kind of the row. Missing if nothing says what the row is about. */
 	pattern: string | null;
+	/** The columns that the values of the rows are from. */
+	columns: string[];
 	/** The kinds of rows with another category that the user did not choose, the row's own first. */
 	groups: SimilarGroup[];
 }
 
 export interface SimilarGroup {
 	pattern: string;
-	/** The text of one of the rows. */
-	example: string;
-	rows: number;
-	/** The categories that the rows have now, if any. */
+	/** How many rows there are. */
+	rowCount: number;
+	/** The first of them. */
+	rows: SimilarRow[];
+}
+
+export interface SimilarRow {
+	row: number;
+	values: Row;
+	/** The category that the row has now. */
 	current: string | null;
 }
 
@@ -80,9 +89,9 @@ export const categories = {
 		call<void>('assign_category', { place, entryId }),
 	findSimilar: (place: RowPlace, entryId: string) =>
 		call<SimilarRows>('find_similar_rows', { place, entryId }),
-	/** Returns the number of rows that changed. */
-	assignSimilar: (table: string, entryId: string, patterns: string[]) =>
-		call<number>('assign_similar_rows', { table, entryId, patterns }),
+	/** Leaves out the rows in `except`. Returns the number of rows that changed. */
+	assignSimilar: (table: string, entryId: string, patterns: string[], except: number[]) =>
+		call<number>('assign_similar_rows', { table, entryId, patterns, except }),
 	remember: (table: string, entryId: string, pattern: string) =>
 		call<void>('remember_category', { table, entryId, pattern })
 };

@@ -5,6 +5,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use duckdb::Connection;
 
+use super::categories;
 use super::columns::ColumnType;
 use super::error::{AppError, AppResult};
 
@@ -55,7 +56,11 @@ impl Database {
         root.execute_batch(include_str!("schema.sql"))?;
         root.execute_batch(include_str!("dashboards.sql"))?;
         root.execute_batch(include_str!("categories.sql"))?;
-        let writer = root.try_clone()?;
+        let mut writer = root.try_clone()?;
+        // Everything also works with the old names, so this must not keep the app from starting.
+        if let Err(error) = categories::upgrade_names(&mut writer) {
+            eprintln!("The category columns keep their old names: {error}");
+        }
         Ok(Self { root: Mutex::new(root), writer: Mutex::new(writer) })
     }
 

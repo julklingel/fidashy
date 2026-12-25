@@ -65,15 +65,17 @@ pub async fn find_similar_rows(
     run_blocking(move || rows::find_similar(&state, &place, &entry_id)).await
 }
 
+/// Gives all rows of some kinds a category, except for single ones.
 #[tauri::command]
 pub async fn assign_similar_rows(
     state: State<'_, AppState>,
     table: String,
     entry_id: String,
     patterns: Vec<String>,
+    except: Vec<u64>,
 ) -> AppResult<u64> {
     let state = state.inner().clone();
-    run_blocking(move || rows::assign_similar(&state, &table, &entry_id, &patterns)).await
+    run_blocking(move || rows::assign_similar(&state, &table, &entry_id, &patterns, &except)).await
 }
 
 #[tauri::command]

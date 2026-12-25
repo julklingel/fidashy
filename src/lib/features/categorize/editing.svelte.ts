@@ -11,6 +11,7 @@ import type { Catalog } from '#lib/features/catalog/catalog.svelte.ts';
 import { count } from '#lib/format.ts';
 import type { Categories } from './categories.svelte.ts';
 import { labelOf } from './results.ts';
+import type { Selection } from './selection.ts';
 
 /** The row whose category is being chosen. */
 interface Target {
@@ -20,10 +21,11 @@ interface Target {
 	anchor: HTMLElement;
 }
 
-interface Proposal {
+export interface Proposal {
 	table: string;
 	entryId: string;
 	label: string;
+	columns: string[];
 	groups: SimilarGroup[];
 }
 
@@ -32,8 +34,6 @@ export class CategoryEditing {
 	target = $state.raw<Target | null>(null);
 	/** Similar rows that the user can give the same category. */
 	proposal = $state.raw<Proposal | null>(null);
-	/** Patterns of the groups that are ticked. */
-	ticked = $state<string[]>([]);
 	open = $state<number | null>(null);
 	busy = $state(false);
 	/** True while similar rows are being looked for. */
@@ -76,15 +76,14 @@ export class CategoryEditing {
 			await this.#show();
 			if (entryId === null || search !== this.#search) return;
 			this.searching = true;
-			const { pattern, groups } = await api.findSimilar(place, entryId);
+			const { pattern, columns, groups } = await api.findSimilar(place, entryId);
 			if (pattern === null || search !== this.#search) return;
 			if (groups.length === 0) {
 				await api.remember(place.table, entryId, pattern);
 				return;
 			}
-			// Rows that only look alike are up to the user.
-			this.ticked = groups.map((group) => group.pattern).filter((other) => other === pattern);
-			this.proposal = { table: place.table, entryId, label: labelOf(list, entryId), groups };
+			const label = labelOf(list, entryId);
+			this.proposal = { table: place.table, entryId, label, columns, groups };
 		} catch (error) {
 			toast.error(messageOf(error));
 		} finally {
@@ -92,11 +91,11 @@ export class CategoryEditing {
 		}
 	}
 
-	async acceptProposal() {
+	async acceptProposal({ patterns, except }: Selection) {
 		if (!this.proposal) return;
 		const { table, entryId, label } = this.proposal;
 		await this.#work(async () => {
-			const changed = await api.assignSimilar(table, entryId, this.ticked);
+			const changed = await api.assignSimilar(table, entryId, patterns, except);
 			this.proposal = null;
 			await this.#show();
 			toast.success(`${count(changed, 'more row')} now in “${label}”`);

@@ -59,4 +59,6 @@
 	onedit={(index, cell) => editing.choose(index, cell)}
 />
 <CategoryMenu {editing} />
-<SimilarDialog {editing} />
+{#if editing.proposal}
+	<SimilarDialog {editing} proposal={editing.proposal} />
+{/if}

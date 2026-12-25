@@ -15,9 +15,14 @@ use crate::core::linked;
 const BY_USER: &str = "You";
 /// The category follows from what the user chose for the same kind of row.
 const BY_MEMORY: &str = "Memory";
+/// The user left this row out when others of its kind got a category. It has none, and only the user
+/// can change that. Otherwise the next run would ignore what they wanted.
+const SKIPPED: &str = "Skipped";
 
 /// More groups than this are no longer a quick check.
 const MAX_SIMILAR: usize = 30;
+/// Rows that are shown of each group.
+const MAX_ROWS: usize = 100;
 /// Share of the words that two kinds of rows need to have in common. Rare words count more.
 const MIN_SIMILARITY: f64 = 0.5;
 
@@ -64,6 +69,24 @@ impl Target {
             )));
         }
         Ok(pattern::pattern(&self.identifying.iter().collect::<Vec<_>>()))
+    }
+
+    /// SQL for whether the category of a row may change without the user looking at that row.
+    fn is_changeable(&self) -> String {
+        let decided = [BY_USER, SKIPPED].map(literal).join(", ");
+        format!("coalesce({}, '') NOT IN ({decided})", self.origin)
+    }
+
+    /// SQL for whether a row is of one of these kinds. There has to be at least one.
+    fn is_any_of(&self, patterns: &[String]) -> AppResult<String> {
+        let columns: Vec<_> = self.identifying.iter().collect();
+        let candidates: Vec<_> = patterns.iter().map(|p| pattern::may_have(&columns, p)).collect();
+        let known = patterns.iter().map(|pattern| literal(pattern)).collect::<Vec<_>>().join(", ");
+        Ok(format!(
+            "CASE WHEN {} THEN {} IN ({known}) ELSE false END",
+            candidates.join(" OR "),
+            self.pattern()?
+        ))
     }
 
     /// SQL that sets the category of rows. Without a label they have none afterwards.
@@ -119,13 +142,15 @@ pub fn categorize(state: &AppState, table: &str) -> AppResult<RunOutcome> {
                      LEFT JOIN categories.entries parent ON parent.id = entry.parent_id
                      WHERE m.list_id = {list_id}
                  ) __fidashy_memory
-                 WHERE {} IS NULL AND {} = __fidashy_pattern",
+                 WHERE {} IS NULL AND {} IS DISTINCT FROM {} AND {} = __fidashy_pattern",
                 target.table,
                 target.category,
                 target.subcategory,
                 target.origin,
                 literal(BY_MEMORY),
                 target.category,
+                target.origin,
+                literal(SKIPPED),
                 target.pattern()?,
             ),
             [],
@@ -197,14 +222,12 @@ pub fn find_similar(state: &AppState, place: &RowPlace, entry_id: &str) -> AppRe
     let label = lists::label(&connection, &target.setup.list_id, entry_id)?;
     let pattern = target.pattern()?;
     let Some(own) = pattern_of(&connection, &target, &pattern, place.row)? else {
-        return Ok(SimilarRows { pattern: None, groups: Vec::new() });
+        return Ok(SimilarRows { pattern: None, columns: Vec::new(), groups: Vec::new() });
     };
-    let Target { table, category, subcategory, origin, .. } = &target;
-    let example = pattern::example(&target.identifying.iter().collect::<Vec<_>>());
+    let Target { table, category, subcategory, .. } = &target;
     let affected = format!(
-        "{origin} IS DISTINCT FROM {} AND ({category} IS DISTINCT FROM {} OR {subcategory} IS \
-         DISTINCT FROM {})",
-        literal(BY_USER),
+        "{} AND ({category} IS DISTINCT FROM {} OR {subcategory} IS DISTINCT FROM {})",
+        target.is_changeable(),
         literal(&label.category),
         label.subcategory.as_ref().map_or("NULL".to_string(), |name| literal(name)),
     );
@@ -214,10 +237,7 @@ pub fn find_similar(state: &AppState, place: &RowPlace, entry_id: &str) -> AppRe
         "WITH kinds AS MATERIALIZED (
              FROM (
                  SELECT {pattern} AS pattern,
-                     count(*) FILTER ({affected}) AS affected,
-                     any_value(rowid) FILTER ({affected}) AS example,
-                     string_agg(DISTINCT concat_ws(' › ', {category}, {subcategory}), ', ')
-                         FILTER ({affected} AND {category} IS NOT NULL) AS current
+                     count(*) FILTER ({affected}) AS affected
                  FROM {table} GROUP BY 1
              ) WHERE pattern IS NOT NULL
          ), words AS MATERIALIZED (
@@ -236,34 +256,79 @@ pub fn find_similar(state: &AppState, place: &RowPlace, entry_id: &str) -> AppRe
              WHERE pattern IN (SELECT pattern FROM words WHERE word IN (FROM own))
              GROUP BY pattern
          )
-         SELECT pattern, (SELECT {example} FROM {table} WHERE rowid = kinds.example),
-             affected, current
+         SELECT pattern, affected
          FROM kinds LEFT JOIN likeness USING (pattern)
          WHERE affected > 0 AND (pattern = ?1 OR likeness >= {MIN_SIMILARITY})
          ORDER BY pattern = ?1 DESC, likeness DESC, affected DESC, pattern
          LIMIT {MAX_SIMILAR}"
     );
-    let groups = connection
+    let mut groups = connection
         .prepare(&sql)?
         .query_map([&own], |row| {
-            Ok(SimilarGroup {
-                pattern: row.get(0)?,
-                example: row.get(1)?,
-                rows: row.get(2)?,
-                current: row.get(3)?,
-            })
+            Ok(SimilarGroup { pattern: row.get(0)?, row_count: row.get(1)?, rows: Vec::new() })
         })?
-        .collect::<Result<_, _>>()?;
-    Ok(SimilarRows { pattern: Some(own), groups })
+        .collect::<Result<Vec<_>, _>>()?;
+    if !groups.is_empty() {
+        show_rows(&connection, &target, &affected, &mut groups)?;
+    }
+    Ok(SimilarRows { pattern: Some(own), columns: target.setup.identifying.clone(), groups })
+}
+
+/// Reads the first rows of each group that fit a condition.
+fn show_rows(
+    connection: &Connection,
+    target: &Target,
+    condition: &str,
+    groups: &mut [SimilarGroup],
+) -> AppResult<()> {
+    let patterns: Vec<_> = groups.iter().map(|group| group.pattern.clone()).collect();
+    let values = target
+        .identifying
+        .iter()
+        .map(|column| format!("CAST({} AS VARCHAR)", quote(&column.name)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    // The kind is worked out once, so everything the outer query needs has to come from the inner.
+    let sql = format!(
+        "SELECT * FROM (
+             SELECT {pattern} AS __fidashy_pattern, rowid AS __fidashy_row,
+                 nullif(concat_ws(' › ', {}, {}), '') AS __fidashy_current, {values}
+             FROM {} WHERE {condition} AND {}
+         )
+         QUALIFY row_number() OVER (PARTITION BY __fidashy_pattern ORDER BY __fidashy_row)
+             <= {MAX_ROWS}
+         ORDER BY __fidashy_row",
+        target.category,
+        target.subcategory,
+        target.table,
+        target.is_any_of(&patterns)?,
+        pattern = target.pattern()?,
+    );
+    let mut statement = connection.prepare(&sql)?;
+    let rows = statement.query_map([], |row| {
+        let values = (0..target.identifying.len())
+            .map(|index| row.get(index + 3))
+            .collect::<Result<_, _>>()?;
+        Ok((row.get(0)?, SimilarRow { row: row.get(1)?, current: row.get(2)?, values }))
+    })?;
+    for row in rows {
+        let (pattern, row): (String, SimilarRow) = row?;
+        if let Some(group) = groups.iter_mut().find(|group| group.pattern == pattern) {
+            group.rows.push(row);
+        }
+    }
+    Ok(())
 }
 
 /// Gives all rows of some kinds a category and remembers it for rows to come. Rows for which the
-/// user chose one keep it.
+/// user chose one keep it, and so do the ones in `except`. From now on those count as decided by the
+/// user.
 pub fn assign_similar(
     state: &AppState,
     table: &str,
     entry_id: &str,
     patterns: &[String],
+    except: &[u64],
 ) -> AppResult<u64> {
     if patterns.is_empty() {
         return Ok(0);
@@ -273,19 +338,29 @@ pub fn assign_similar(
     let target = Target::find(&transaction, table)?;
     let label = lists::label(&transaction, &target.setup.list_id, entry_id)?;
     store_patterns(&transaction, &target.setup.list_id, entry_id, patterns)?;
-    let known = patterns.iter().map(|pattern| literal(pattern)).collect::<Vec<_>>().join(", ");
-    let columns: Vec<_> = target.identifying.iter().collect();
-    let candidates: Vec<_> = patterns.iter().map(|p| pattern::may_have(&columns, p)).collect();
+    let kept = except.iter().map(u64::to_string).collect::<Vec<_>>().join(", ");
+    let not_kept = if kept.is_empty() { "true".into() } else { format!("rowid NOT IN ({kept})") };
+    if !kept.is_empty() {
+        transaction.execute(
+            &format!(
+                "UPDATE {} SET {} = CASE WHEN {} IS NULL THEN {} ELSE {} END
+                 WHERE rowid IN ({kept})",
+                target.table,
+                target.origin,
+                target.category,
+                literal(SKIPPED),
+                literal(BY_USER),
+            ),
+            [],
+        )?;
+    }
     let changed = transaction.execute(
         &format!(
-            "UPDATE {} SET {} WHERE {} IS DISTINCT FROM {}
-                 AND CASE WHEN {} THEN {} IN ({known}) ELSE false END",
+            "UPDATE {} SET {} WHERE {} AND {not_kept} AND {}",
             target.table,
             target.assignment(Some(&label), BY_MEMORY),
-            target.origin,
-            literal(BY_USER),
-            candidates.join(" OR "),
-            target.pattern()?,
+            target.is_changeable(),
+            target.is_any_of(patterns)?,
         ),
         [],
     )?;
@@ -387,7 +462,7 @@ mod tests {
     fn found(state: &AppState) -> Vec<String> {
         testing::rows(
             state,
-            "SELECT concat_ws('/', \"Category\", \"Subcategory\", \"Categorized by\") FROM t
+            "SELECT concat_ws('/', \"Fidashy category\", \"Fidashy subcategory\", \"Categorized by\") FROM t
              ORDER BY rowid",
         )
         .into_iter()
@@ -401,7 +476,10 @@ mod tests {
             .unwrap()
             .groups
             .into_iter()
-            .map(|group| (group.pattern, group.rows, group.current))
+            .map(|group| {
+                assert_eq!(group.row_count, group.rows.len() as u64);
+                (group.pattern, group.row_count, group.rows[0].current.clone())
+            })
             .collect()
     }
 
@@ -430,7 +508,7 @@ mod tests {
             [("allianz hausrat vs".into(), 1, None), ("allianz hausrat nachtrag".into(), 1, None)]
         );
         let own = vec![groups[0].0.clone()];
-        assert_eq!(assign_similar(&state, "t", "house", &own).unwrap(), 1);
+        assert_eq!(assign_similar(&state, "t", "house", &own, &[]).unwrap(), 1);
         assert_eq!(found(&state)[3], "Insurance/House insurance/Memory");
         assert_eq!(found(&state)[4], "");
 
@@ -450,7 +528,7 @@ mod tests {
         assign(&state, &at(0), Some("house")).unwrap();
         assign(&state, &at(1), Some("car")).unwrap();
         assert_eq!(similar(&state, 1, "car"), [("allianz".into(), 1, None)]);
-        assign_similar(&state, "t", "car", &["allianz".into()]).unwrap();
+        assign_similar(&state, "t", "car", &["allianz".into()], &[]).unwrap();
         clear_automatic(&state, "t").unwrap();
         categorize(&state, "t").unwrap();
         let car = "Insurance/Car insurance";
@@ -467,6 +545,56 @@ mod tests {
     }
 
     #[test]
+    fn rows_that_were_left_out_stay_as_they_are() {
+        let (state, _dir) = setup(&["Allianz 1001", "Allianz 1002", "Allianz 1003"]);
+        assign(&state, &at(0), Some("house")).unwrap();
+        let found_rows = find_similar(&state, &at(0), "house").unwrap();
+        assert_eq!(found_rows.columns, ["pattern"]);
+        let row =
+            |row, text: &str| SimilarRow { row, values: vec![Some(text.into())], current: None };
+        assert_eq!(found_rows.groups[0].rows, [row(1, "Allianz 1002"), row(2, "Allianz 1003")]);
+        assert_eq!(assign_similar(&state, "t", "house", &["allianz".into()], &[2]).unwrap(), 1);
+        let house = "Insurance/House insurance";
+        let expected = [format!("{house}/You"), format!("{house}/Memory"), "Skipped".into()];
+        assert_eq!(found(&state), expected);
+
+        // Neither a run nor starting over fills them in, but new rows are.
+        execute(&state, "INSERT INTO t(pattern) VALUES ('Allianz 1004')");
+        assert_eq!(categorize(&state, "t").unwrap(), RunOutcome { categorized: 1, open: 1 });
+        clear_automatic(&state, "t").unwrap();
+        categorize(&state, "t").unwrap();
+        assert_eq!(found(&state)[2], "Skipped");
+        assert_eq!(similar(&state, 0, "house"), []);
+        assign(&state, &at(2), Some("car")).unwrap();
+        assert_eq!(found(&state)[2], "Insurance/Car insurance/You");
+    }
+
+    #[test]
+    fn rows_that_were_left_out_keep_their_category() {
+        let (state, _dir) = setup(&["Allianz 1001", "Allianz 1002", "Allianz 1003"]);
+        assign(&state, &at(0), Some("house")).unwrap();
+        assign_similar(&state, "t", "house", &["allianz".into()], &[]).unwrap();
+        assign(&state, &at(0), Some("car")).unwrap();
+        assign_similar(&state, "t", "car", &["allianz".into()], &[1]).unwrap();
+        clear_automatic(&state, "t").unwrap();
+        categorize(&state, "t").unwrap();
+        let expected = ["Car insurance/You", "House insurance/You", "Car insurance/Memory"];
+        assert_eq!(found(&state), expected.map(|rest| format!("Insurance/{rest}")));
+    }
+
+    #[test]
+    fn shows_only_the_first_rows_of_a_kind() {
+        let (state, _dir) = setup(&["Telekom 1001"]);
+        execute(
+            &state,
+            "INSERT INTO t(pattern) SELECT 'Telekom ' || (range + 2000) FROM range(500)",
+        );
+        assign(&state, &at(0), Some("rent")).unwrap();
+        let group = find_similar(&state, &at(0), "rent").unwrap().groups.remove(0);
+        assert_eq!((group.row_count, group.rows.len(), group.rows[0].row), (500, MAX_ROWS, 1));
+    }
+
+    #[test]
     fn removing_a_category_forgets_it() {
         let (state, _dir) = setup(&["Telekom 1001", "2024"]);
         assign(&state, &at(0), Some("rent")).unwrap();
@@ -476,7 +604,7 @@ mod tests {
 
         // Nothing says what the second row is about, so nothing is like it.
         assign(&state, &at(1), Some("rent")).unwrap();
-        let none = SimilarRows { pattern: None, groups: vec![] };
+        let none = SimilarRows { pattern: None, columns: vec![], groups: vec![] };
         assert_eq!(find_similar(&state, &at(1), "rent").unwrap(), none);
         assert!(matches!(assign(&state, &at(9), Some("rent")), Err(AppError::NotFound(_))));
         assert!(matches!(assign(&state, &at(0), Some("nope")), Err(AppError::NotFound(_))));
@@ -490,7 +618,7 @@ mod tests {
             remember(&state, "t", entry, PAYMENTS[row as usize]).unwrap();
         }
         let link = |column: &str| ColumnLink { table: "t".into(), column: column.into() };
-        let columns = [("text", "pattern"), ("kind", "Category")]
+        let columns = [("text", "pattern"), ("kind", "Fidashy category")]
             .map(|(name, source)| LinkedColumn {
                 name: name.into(),
                 kind: None,
@@ -502,7 +630,7 @@ mod tests {
         let filter = |column: &str, values: &str| {
             format!(r#"[{{"column":"{column}","operator":"equals","values":[{values}]}}]"#)
         };
-        for (table, column) in [("t", "Category"), ("linked", "kind"), ("t", "pattern")] {
+        for (table, column) in [("t", "Fidashy category"), ("linked", "kind"), ("t", "pattern")] {
             let filters = literal(&filter(column, r#""Rent","Insurance""#));
             execute(
                 &state,
@@ -525,7 +653,7 @@ mod tests {
         assert_eq!(
             filters,
             [
-                filter("Category", r#""Insurance","Rent""#),
+                filter("Fidashy category", r#""Insurance","Rent""#),
                 filter("kind", r#""Insurance","Rent""#),
                 filter("pattern", r#""Rent","Insurance""#),
             ]
@@ -560,14 +688,16 @@ mod tests {
         assert!(matches!(categorize(&state, "u"), Err(AppError::Invalid(_))));
         assert!(assign(&state, &place, None).is_ok());
 
-        crate::structure::drop_column(&state, "u", "Category").unwrap();
+        crate::structure::drop_column(&state, "u", "Fidashy category").unwrap();
         let all = lists::list(&state).unwrap();
         assert!(all.tables.is_empty());
         // The list can be used for another table.
         assert_eq!(all.lists, [costs()]);
         execute(&state, "CREATE TABLE v AS SELECT 'x' AS pattern, 'mine' AS category");
         save(&state, "v", costs()).unwrap();
-        assert_eq!(lists::list(&state).unwrap().tables[0].category, "Category_2");
+        // It keeps the category that it came with.
+        assert_eq!(lists::list(&state).unwrap().tables[0].category, "Fidashy category");
+        assert_eq!(testing::rows(&state, "SELECT category FROM v"), [[Some("mine".into())]]);
     }
 
     #[test]
@@ -609,7 +739,9 @@ mod tests {
         time("find similar", &|| drop(find_similar(&state, &at(4_000_000), "rent").unwrap()));
         let own = find_similar(&state, &at(4_000_000), "rent").unwrap().groups.remove(0).pattern;
         time("assign similar", &|| {
-            assert!(assign_similar(&state, "t", "rent", std::slice::from_ref(&own)).unwrap() > 50);
+            assert!(
+                assign_similar(&state, "t", "rent", std::slice::from_ref(&own), &[]).unwrap() > 50
+            );
         });
         execute(
             &state,
@@ -622,8 +754,7 @@ mod tests {
         let mut renamed = costs();
         renamed.categories[1].name = "Policies".into();
         time("rename", &|| save(&state, "t", renamed.clone()).unwrap());
-        let moved =
-            "SELECT count(*)::VARCHAR FROM t WHERE rowid = 4000000 AND \"Category\" = 'Rent'";
+        let moved = "SELECT count(*)::VARCHAR FROM t WHERE rowid = 4000000 AND \"Fidashy category\" = 'Rent'";
         assert_eq!(testing::rows(&state, moved), [[Some("1".into())]]);
     }
 }

@@ -34,13 +34,8 @@ fn words(column: &TableColumn) -> String {
 /// SQL that quickly rules out most rows that do not have the given pattern.
 pub fn may_have(columns: &[&TableColumn], pattern: &str) -> String {
     let word = pattern.split(' ').max_by_key(|word| word.len()).unwrap_or_default();
-    format!("contains(lower({}), {})", example(columns), literal(word))
-}
-
-/// SQL for the text that shows the user what a row is about.
-pub fn example(columns: &[&TableColumn]) -> String {
-    let values = columns.iter().map(|c| quote(&c.name)).collect::<Vec<_>>().join(", ");
-    format!("concat_ws(', ', {values})")
+    let text = columns.iter().map(|column| quote(&column.name)).collect::<Vec<_>>().join(", ");
+    format!("contains(lower(concat_ws(' ', {text})), {})", literal(word))
 }
 
 #[cfg(test)]

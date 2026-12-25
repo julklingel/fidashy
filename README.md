@@ -114,15 +114,18 @@ source appear at once and nothing has to be copied.
 
 ### Categories
 
-- The result is stored in three ordinary text columns of the table: category, subcategory and who chose
-  them. Filters, charts and linked tables need no code for them. `core/categories.rs` knows which
-  columns these are, and follows renamed and deleted tables and columns.
+- The result is stored in three ordinary text columns of the table: `Fidashy category`,
+  `Fidashy subcategory` and `Categorized by`. Many files already come with a column called
+  `Category`, which stays as it is. Filters, charts and linked tables need no code for the results.
+  `core/categories.rs` knows which columns these are, and follows renamed and deleted tables and
+  columns.
 - They are text and not lists, because DuckDB moves a row to the end of the table when it changes a
   list. Row ids stay the same when text changes, so open views stay valid.
 - `categorize/pattern.rs` turns the columns that describe a row into a pattern without dates, months and
   long numbers. Rows with the same pattern are of the same kind.
 - `categories.memory` has what the user decided for a pattern. A run only fills in rows without a
-  category. Nothing changes a row that is marked as `You`, except the user.
+  category. Nothing changes a row that is marked as `You`, except the user. The same goes for rows
+  marked as `Skipped`, which the user left out when the others of their kind were changed.
 - After a choice, the interface asks for rows of the same and of similar kinds (`find_similar`) and
   changes the ones that the user ticks. Two kinds are similar if they share words, and rare words count
   more.

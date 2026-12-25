@@ -136,6 +136,24 @@ pub fn renamed(connection: &Connection, from: &str, to: &str) -> AppResult<()> {
     sync(connection, to)
 }
 
+/// Updates the links to a column of a source table that got a new name, and rebuilds the views. Call
+/// it in the transaction that renames.
+pub fn column_renamed(connection: &Connection, table: &str, from: &str, to: &str) -> AppResult<()> {
+    for name in names(connection)? {
+        let Some(mut linked) = find(connection, &name)? else { continue };
+        let links = linked.columns.iter_mut().flat_map(|column| &mut column.links);
+        let mut is_changed = false;
+        for link in links.filter(|link| link.table == table && link.column == from) {
+            link.column = to.to_string();
+            is_changed = true;
+        }
+        if is_changed {
+            save(connection, &name, &linked)?;
+        }
+    }
+    Ok(())
+}
+
 /// Adapts all linked tables to the current structure of a source table. Links to columns that are
 /// gone disappear, and so do linked columns that nothing fills any more. Fails if nothing would be
 /// left of a linked table. Call it in the transaction that changes the table.

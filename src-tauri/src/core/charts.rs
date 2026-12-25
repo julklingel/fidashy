@@ -78,6 +78,24 @@ pub fn table_renamed(connection: &Connection, from: &str, to: &str) -> AppResult
     Ok(())
 }
 
+/// Keeps charts and filters connected to a column that got another name. Call it in the same
+/// transaction.
+pub fn column_renamed(connection: &Connection, table: &str, from: &str, to: &str) -> AppResult<()> {
+    for role in ["x_column", "y_column", "category_column"] {
+        connection.execute(
+            &format!("UPDATE dashboards.charts SET {role} = ? WHERE table_name = ? AND {role} = ?"),
+            [to, table, from],
+        )?;
+    }
+    change_filters(connection, table, |filter| {
+        let is_affected = filter.column == from;
+        if is_affected {
+            filter.column = to.to_string();
+        }
+        is_affected
+    })
+}
+
 /// Keeps filters working after values of a column got other names. `names` leads from the old names
 /// to the new ones. Call it in the transaction that changes the values.
 pub fn values_renamed(
@@ -85,6 +103,28 @@ pub fn values_renamed(
     table: &str,
     column: &str,
     names: &HashMap<String, String>,
+) -> AppResult<()> {
+    change_filters(connection, table, |filter| {
+        let mut is_changed = false;
+        if filter.column == column
+            && matches!(filter.operator, Operator::Equals | Operator::NotEquals)
+        {
+            for value in &mut filter.values {
+                if let Some(name) = names.get(value) {
+                    value.clone_from(name);
+                    is_changed = true;
+                }
+            }
+        }
+        is_changed
+    })
+}
+
+/// Changes the saved filters of a table. `change` returns whether it did something.
+fn change_filters(
+    connection: &Connection,
+    table: &str,
+    change: impl Fn(&mut Filter) -> bool,
 ) -> AppResult<()> {
     for owner in ["charts", "table_filters"] {
         let saved = connection
@@ -99,17 +139,7 @@ pub fn values_renamed(
             let Ok(mut filters) = serde_json::from_str::<Vec<Filter>>(&before) else { continue };
             let mut is_changed = false;
             for filter in &mut filters {
-                if filter.column != column
-                    || !matches!(filter.operator, Operator::Equals | Operator::NotEquals)
-                {
-                    continue;
-                }
-                for value in &mut filter.values {
-                    if let Some(name) = names.get(value) {
-                        value.clone_from(name);
-                        is_changed = true;
-                    }
-                }
+                is_changed |= change(filter);
             }
             if is_changed {
                 let after = serde_json::to_string(&filters)

@@ -4,8 +4,16 @@
 use duckdb::{Connection, OptionalExt, params};
 use serde::Serialize;
 
-use super::database;
+use super::charts;
+use super::columns::UniqueNames;
+use super::database::{self, quote};
 use super::error::AppResult;
+use super::linked;
+
+/// The names of the columns with the results. Many files already have a column called “Category”.
+pub const CATEGORY: &str = "Fidashy category";
+pub const SUBCATEGORY: &str = "Fidashy subcategory";
+pub const ORIGIN: &str = "Categorized by";
 
 /// How the rows of a stored table are categorized.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -112,4 +120,97 @@ pub fn sync(connection: &Connection, table: &str) -> AppResult<()> {
     }
     setup.identifying.retain(exists);
     save(connection, &setup)
+}
+
+/// Renames result columns from before they had the name of the app in theirs, and everything that
+/// uses them. Linked columns keep the names that the user sees there.
+pub fn upgrade_names(connection: &mut Connection) -> AppResult<()> {
+    let transaction = connection.transaction()?;
+    for mut setup in all(&transaction)? {
+        let table = setup.table.clone();
+        let mut names = UniqueNames::default();
+        for column in database::table_columns(&transaction, &table)? {
+            names.claim(&column.name);
+        }
+        let mut is_changed = false;
+        for (column, old, new) in [
+            (&mut setup.category, "Category", CATEGORY),
+            (&mut setup.subcategory, "Subcategory", SUBCATEGORY),
+        ] {
+            // A number follows if the table already had a column with that name.
+            if column != old && !column.starts_with(&format!("{old}_")) {
+                continue;
+            }
+            let name = names.claim(new);
+            transaction.execute_batch(&format!(
+                "ALTER TABLE main.{} RENAME COLUMN {} TO {}",
+                quote(&table),
+                quote(column),
+                quote(&name)
+            ))?;
+            linked::column_renamed(&transaction, &table, column, &name)?;
+            charts::column_renamed(&transaction, &table, column, &name)?;
+            *column = name;
+            is_changed = true;
+        }
+        if is_changed {
+            save(&transaction, &setup)?;
+        }
+    }
+    transaction.commit()?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::database::Database;
+    use crate::core::linked::{ColumnLink, LinkedColumn, LinkedTable};
+    use crate::core::testing;
+
+    #[test]
+    fn older_files_get_the_new_column_names() {
+        let (state, dir) = testing::state();
+        state
+            .db
+            .writer()
+            .execute_batch(
+                "CREATE TABLE t AS SELECT 'Metro' AS \"Category\", 'Rent' AS \"Category_2\",
+                     'Flat' AS \"Subcategory\", 'You' AS \"Categorized by\";
+                 INSERT INTO categories.tables
+                 VALUES ('t', 'l', 'Category_2', 'Subcategory', 'Categorized by');
+                 INSERT INTO categories.identifying_columns VALUES ('t', 0, 'Category');
+                 INSERT INTO dashboards.charts
+                 VALUES ('c', 'd', '', 'bar', 't', 'Category_2', NULL, 'count', NULL, 'Subcategory',
+                     0, 0, 6, 6, '[{\"column\":\"Category_2\",\"operator\":\"isNotEmpty\"}]')",
+            )
+            .unwrap();
+        let link = |name: &str, column: &str| LinkedColumn {
+            name: name.into(),
+            kind: None,
+            links: vec![ColumnLink { table: "t".into(), column: column.into() }],
+        };
+        let columns = vec![link("shop", "Category"), link("kind", "Category_2")];
+        let definition = LinkedTable { sources: vec!["t".into()], columns };
+        crate::link::create(&state, "linked", &definition).unwrap();
+        drop(state);
+
+        // Opening it again must not change anything more.
+        for _ in 0..2 {
+            let db = Database::open(&dir.path().join(crate::DATABASE_FILE)).unwrap();
+            let reader = db.reader().unwrap();
+            let setup = find(&reader, "t").unwrap().unwrap();
+            assert_eq!([&setup.category, &setup.subcategory], [CATEGORY, SUBCATEGORY]);
+            assert_eq!(setup.identifying, ["Category"]);
+            let read =
+                |sql: &str| -> String { reader.query_row(sql, [], |row| row.get(0)).unwrap() };
+            assert_eq!(read("SELECT shop || '/' || kind FROM linked"), "Metro/Rent");
+            assert_eq!(read("SELECT \"Fidashy category\" FROM t"), "Rent");
+            let chart =
+                read("SELECT concat_ws('/', x_column, category_column) FROM dashboards.charts");
+            assert_eq!(chart, "Fidashy category/Fidashy subcategory");
+            let filters = read("SELECT filters FROM dashboards.charts");
+            assert!(filters.contains("\"Fidashy category\""), "{filters}");
+        }
+    }
 }

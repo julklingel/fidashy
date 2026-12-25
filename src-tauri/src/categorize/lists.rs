@@ -196,9 +196,9 @@ fn prepare_table(connection: &Connection, wanted: &Categorization) -> AppResult<
         table: table.clone(),
         list_id: wanted.list.id.clone(),
         identifying: wanted.identifying.clone(),
-        category: names.claim("Category"),
-        subcategory: names.claim("Subcategory"),
-        origin: names.claim("Categorized by"),
+        category: names.claim(categories::CATEGORY),
+        subcategory: names.claim(categories::SUBCATEGORY),
+        origin: names.claim(categories::ORIGIN),
     };
     for name in [&setup.category, &setup.subcategory, &setup.origin] {
         connection.execute_batch(&format!(

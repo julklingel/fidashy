@@ -13,8 +13,8 @@ const setup: CategorySetup = {
 	table: 'bank',
 	listId: 'costs',
 	identifying: ['Payee'],
-	category: 'Category',
-	subcategory: 'Subcategory',
+	category: 'Fidashy category',
+	subcategory: 'Fidashy subcategory',
 	origin: 'Categorized by'
 };
 const bank: Table = {
@@ -24,8 +24,8 @@ const bank: Table = {
 		{ name: 'IBAN', type: 'text' },
 		{ name: 'Payee', type: 'text' },
 		{ name: 'Amount', type: 'decimal' },
-		{ name: 'Category', type: 'text' },
-		{ name: 'Subcategory', type: 'text' },
+		{ name: 'Fidashy category', type: 'text' },
+		{ name: 'Fidashy subcategory', type: 'text' },
 		{ name: 'Categorized by', type: 'text' }
 	],
 	linked: null,
@@ -42,7 +42,7 @@ const before = [
 ];
 
 it('finds the columns with categories, also through links', () => {
-	expect([...resultColumns(bank, [setup])]).toEqual(['Category', 'Subcategory']);
+	expect([...resultColumns(bank, [setup])]).toEqual(['Fidashy category', 'Fidashy subcategory']);
 	expect(resultColumns(bank, []).size).toBe(0);
 	const link = (column: string) => [{ table: 'bank', column }];
 	const all: Table = {
@@ -51,8 +51,8 @@ it('finds the columns with categories, also through links', () => {
 		linked: {
 			sources: ['bank'],
 			columns: [
-				{ name: 'Category', type: null, links: link('Payee') },
-				{ name: 'Kind', type: null, links: link('Category') }
+				{ name: 'Fidashy category', type: null, links: link('Payee') },
+				{ name: 'Kind', type: null, links: link('Fidashy category') }
 			]
 		}
 	};

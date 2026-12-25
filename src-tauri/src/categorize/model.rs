@@ -60,6 +60,8 @@ pub struct RunOutcome {
 pub struct SimilarRows {
     /// Identifies the kind of the row. Missing if nothing says what the row is about.
     pub pattern: Option<String>,
+    /// The columns that the values of the rows are from.
+    pub columns: Vec<String>,
     /// The kinds of rows with another category that the user did not choose, the row's own first.
     pub groups: Vec<SimilarGroup>,
 }
@@ -68,9 +70,17 @@ pub struct SimilarRows {
 #[serde(rename_all = "camelCase")]
 pub struct SimilarGroup {
     pub pattern: String,
-    /// The text of one of the rows.
-    pub example: String,
-    pub rows: u64,
-    /// The categories that the rows have now, if any.
+    /// How many rows there are.
+    pub row_count: u64,
+    /// The first of them.
+    pub rows: Vec<SimilarRow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SimilarRow {
+    pub row: u64,
+    pub values: Vec<Option<String>>,
+    /// The category that the row has now.
     pub current: Option<String>,
 }
