@@ -2,6 +2,7 @@
 	import '../app.css';
 	import { getCurrentWebview } from '@tauri-apps/api/webview';
 	import { ModeWatcher } from 'mode-watcher';
+	import { onMount } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
 	import { toast } from 'svelte-sonner';
 	import { goto } from '$app/navigation';
@@ -13,6 +14,7 @@
 	import { Dashboards, provideDashboards } from '#lib/features/dashboard/dashboards.svelte.ts';
 	import { ImportSession, provideImportSession } from '#lib/features/import/session.svelte.ts';
 	import AppSidebar from '#lib/features/shell/AppSidebar.svelte';
+	import { endSplash } from '#lib/features/shell/splash.ts';
 
 	let { children } = $props();
 
@@ -21,7 +23,9 @@
 
 	const catalog = provideCatalog(new Catalog());
 	const session = provideImportSession(new ImportSession(catalog));
-	void catalog.refresh();
+	const loading = catalog.refresh();
+
+	onMount(() => void endSplash(loading));
 
 	/** Files can be dropped anywhere in the window. Only Tauri knows their real paths. */
 	const acceptDrops: Attachment = () => {

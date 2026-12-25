@@ -87,6 +87,16 @@ Features may use `core`, but not each other.
   shared through typed context.
 - `components/ui` comes from the shadcn-svelte CLI: `pnpm dlx shadcn-svelte add <name>`.
 
+### Look
+
+- All colors are tokens in `src/app.css`, based on the two greens of the logo. The light one is for
+  fills only. Text, borders and small marks use `primary-strong`, which is dark enough to read.
+- The opening animation is in `src/app.html`, so that it shows before any script has loaded.
+  `features/shell/splash.ts` ends it as soon as the tables are listed.
+- `brand` has the logo and the sources of the app icons. Run `pnpm tauri icon` on a 1024 pixel PNG of
+  `app-icon.svg`, and take only `icon.icns` from a second run with `app-icon-macos.svg`, which has
+  the margin that macOS expects.
+
 ### Rules for large data
 
 - Never send a whole table to the interface. Views are opened once and then read in pages.
