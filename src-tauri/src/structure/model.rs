@@ -3,6 +3,37 @@ use serde::{Deserialize, Serialize};
 use crate::core::columns::ColumnType;
 use crate::core::convert::Format;
 
+/// Some of the tables, shown with the links between them.
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Structure {
+    pub id: String,
+    pub name: String,
+    pub tables: Vec<StructureTable>,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StructureTable {
+    pub table: String,
+    /// Missing until the user has moved something in the structure.
+    pub position: Option<Position>,
+}
+
+/// Distance from the top left corner of the structure, in pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Position {
+    pub x: f64,
+    pub y: f64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TablePosition {
+    pub table: String,
+    #[serde(flatten)]
+    pub position: Position,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TypeChange {

@@ -25,7 +25,6 @@ import type {
 	StepCheck,
 	Table,
 	TableMatch,
-	TablePosition,
 	TypeChange,
 	TypeCheck,
 	View
@@ -36,6 +35,7 @@ export * from './calculate.ts';
 export * from './categories.ts';
 export * from './dashboards.ts';
 export * from './filters.ts';
+export * from './structures.ts';
 export * from './types.ts';
 export { ApiError, messageOf } from './client.ts';
 
@@ -69,8 +69,6 @@ export const catalog = {
 	create: (table: NewTable) => call<SavedRows>('create_table', { table }),
 	rename: (from: string, to: string) => call<void>('rename_table', { from, to }),
 	drop: (name: string) => call<void>('drop_table', { name }),
-	savePositions: (tables: TablePosition[]) => call<void>('save_positions', { tables }),
-	resetPositions: () => call<void>('reset_positions'),
 	saveLayout: (table: string, columns: ColumnPlace[]) =>
 		call<void>('save_layout', { table, columns })
 };

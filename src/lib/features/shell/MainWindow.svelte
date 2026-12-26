@@ -14,6 +14,7 @@
 	import { ChartCache, provideChartCache } from '#lib/features/chart/chart-feed.svelte.ts';
 	import { Dashboards, provideDashboards } from '#lib/features/dashboard/dashboards.svelte.ts';
 	import { ImportSession, provideImportSession } from '#lib/features/import/session.svelte.ts';
+	import { Structures, provideStructures } from '#lib/features/structure/structures.svelte.ts';
 	import AppSidebar from './AppSidebar.svelte';
 	import { endSplash } from './splash.ts';
 
@@ -28,7 +29,8 @@
 	const ai = provideAi(new Ai(() => catalog.valuesChanged()));
 	void ai.refresh();
 	const session = provideImportSession(new ImportSession(catalog));
-	const loading = catalog.refresh();
+	const structures = provideStructures(new Structures());
+	const loading = Promise.all([catalog.refresh(), structures.refresh()]);
 
 	onMount(() => void endSplash(loading));
 	onMount(() => onReportedValues((by) => catalog.valuesChanged(by)));
@@ -36,8 +38,9 @@
 	$effect(() => {
 		if (catalog.version > 0) {
 			void announceChanges(catalog.changedBy);
-			// Renaming a table or deleting a column also affects its categories.
+			// Renaming a table or deleting a column also affects its categories and structures.
 			void categories.refresh();
+			void structures.refresh();
 		}
 	});
 

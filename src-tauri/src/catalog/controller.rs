@@ -1,7 +1,7 @@
 use tauri::State;
 
 use super::{
-    model::{NewTable, SavedRows, Table, TablePosition},
+    model::{NewTable, SavedRows, Table},
     service,
 };
 use crate::core::layout::ColumnPlace;
@@ -30,21 +30,6 @@ pub async fn rename_table(state: State<'_, AppState>, from: String, to: String) 
 pub async fn drop_table(state: State<'_, AppState>, name: String) -> AppResult<()> {
     let state = state.inner().clone();
     run_blocking(move || service::drop_table(&state, &name)).await
-}
-
-#[tauri::command]
-pub async fn save_positions(
-    state: State<'_, AppState>,
-    tables: Vec<TablePosition>,
-) -> AppResult<()> {
-    let state = state.inner().clone();
-    run_blocking(move || service::save_positions(&state, &tables)).await
-}
-
-#[tauri::command]
-pub async fn reset_positions(state: State<'_, AppState>) -> AppResult<()> {
-    let state = state.inner().clone();
-    run_blocking(move || service::reset_positions(&state)).await
 }
 
 #[tauri::command]

@@ -6,6 +6,9 @@ export const card = { width: 288, header: 56, row: 28, padding: 4, border: 1 };
 const MARGIN = 16;
 const GAP = { x: 48, y: 16 };
 
+/** A table with the place that the user gave it, if any. */
+export type PlacedTable = Table & { position: Position | null };
+
 type Rect = Position & { height: number };
 
 export const cardHeight = (table: Table) =>
@@ -20,9 +23,9 @@ export const columnOffset = (index: number) =>
  * tables are stacked on the left with their linked tables next to them, so that no table covers
  * the lines in between. The rest fills the columns after that.
  */
-export function arrange(tables: Table[], width: number): Map<string, Position> {
+export function arrange(tables: PlacedTable[], width: number): Map<string, Position> {
 	const placed = new Map<string, Rect>();
-	const waiting: Table[] = [];
+	const waiting: PlacedTable[] = [];
 	for (const table of tables) {
 		if (table.position) placed.set(table.name, { ...table.position, height: cardHeight(table) });
 		else waiting.push(table);
@@ -42,7 +45,7 @@ export function arrange(tables: Table[], width: number): Map<string, Position> {
 	const sources = new Set(linked.flatMap((table) => table.linked?.sources ?? []));
 	const [stacked, others] = [true, false].map((isSource) =>
 		waiting.filter((table) => !table.linked && sources.has(table.name) === isSource)
-	) as [Table[], Table[]];
+	) as [PlacedTable[], PlacedTable[]];
 
 	for (const table of stacked) place(table, [columnLeft(0)]);
 	for (const table of linked) {

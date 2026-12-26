@@ -8,12 +8,17 @@ use duckdb::Connection;
 use super::categories;
 use super::columns::ColumnType;
 use super::error::{AppError, AppResult};
+use super::structures;
 
 /// In-memory schema for temporary results, such as the row order of a sorted table view. It is
 /// shared by all connections and never touches the user's database file.
 pub const SCRATCH: &str = "scratch";
 
 const MAX_NAME_LENGTH: usize = 120;
+
+/// Tables that the app itself has created next to those of the user. They are never shown, and no
+/// other table can have their name.
+const INTERNAL_TABLES: [&str; 2] = ["app_data", "app_meta"];
 
 #[derive(Debug, Clone)]
 pub struct TableColumn {
@@ -61,6 +66,7 @@ impl Database {
         if let Err(error) = categories::upgrade_names(&mut writer) {
             eprintln!("The category columns keep their old names: {error}");
         }
+        structures::prepare(&mut writer)?;
         Ok(Self { root: Mutex::new(root), writer: Mutex::new(writer) })
     }
 
@@ -91,16 +97,22 @@ pub fn parquet_source(path: &Path) -> String {
     format!("read_parquet({})", literal(&path.to_string_lossy()))
 }
 
-/// The tables that hold rows, which leaves out linked tables.
+fn is_internal(table: &str) -> bool {
+    INTERNAL_TABLES.iter().any(|internal| internal.eq_ignore_ascii_case(table))
+}
+
+/// The user's tables that hold rows, which leaves out linked tables.
 pub fn stored_tables(connection: &Connection) -> AppResult<Vec<String>> {
-    Ok(connection
+    let mut tables: Vec<String> = connection
         .prepare(
             "SELECT table_name FROM duckdb_tables()
              WHERE database_name = current_database() AND schema_name = 'main'
              ORDER BY lower(table_name)",
         )?
         .query_map([], |row| row.get(0))?
-        .collect::<Result<_, _>>()?)
+        .collect::<Result<_, _>>()?;
+    tables.retain(|table| !is_internal(table));
+    Ok(tables)
 }
 
 pub fn is_stored(connection: &Connection, table: &str) -> AppResult<bool> {
@@ -129,6 +141,9 @@ pub fn valid_name(name: &str) -> AppResult<&str> {
 /// Like `valid_name`, but no table or view may have the name yet. DuckDB ignores case.
 pub fn available_name<'a>(connection: &Connection, name: &'a str) -> AppResult<&'a str> {
     let name = valid_name(name)?;
+    if is_internal(name) {
+        return Err(AppError::invalid(format!("Fidashy uses the name “{name}” itself.")));
+    }
     let taken: bool = connection.query_row(
         "SELECT count(*) > 0 FROM (
              SELECT database_name, schema_name, table_name AS name FROM duckdb_tables()

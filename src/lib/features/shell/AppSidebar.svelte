@@ -1,5 +1,4 @@
 <script lang="ts">
-	import LayoutGridIcon from '@lucide/svelte/icons/layout-grid';
 	import MoonIcon from '@lucide/svelte/icons/moon';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import TagsIcon from '@lucide/svelte/icons/tags';
@@ -15,6 +14,7 @@
 	import { useCategories } from '#lib/features/categorize/categories.svelte.ts';
 	import DashboardNav from '#lib/features/dashboard/DashboardNav.svelte';
 	import { useImportSession } from '#lib/features/import/session.svelte.ts';
+	import StructureNav from '#lib/features/structure/StructureNav.svelte';
 	import { formatCompact } from '#lib/format.ts';
 	import SidebarSection from './SidebarSection.svelte';
 	import { SPLASH_TARGET } from './splash.ts';
@@ -41,19 +41,7 @@
 		</Button>
 	</Sidebar.Header>
 	<Sidebar.Content>
-		<Sidebar.Group>
-			<Sidebar.GroupContent>
-				<Sidebar.Menu>
-					<Sidebar.MenuItem>
-						<Sidebar.MenuButton isActive={page.route.id === '/'}>
-							{#snippet child({ props })}
-								<a href={resolve('/')} {...props}><LayoutGridIcon /> Structure</a>
-							{/snippet}
-						</Sidebar.MenuButton>
-					</Sidebar.MenuItem>
-				</Sidebar.Menu>
-			</Sidebar.GroupContent>
-		</Sidebar.Group>
+		<StructureNav />
 		{#if catalog.tables.length + categories.lists.length > 0}
 			<SidebarSection title="Tables" count={catalog.tables.length + categories.lists.length}>
 				{#each catalog.tables as table (table.name)}

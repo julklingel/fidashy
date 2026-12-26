@@ -37,7 +37,7 @@
 			<Empty.Description>It may have been renamed or deleted.</Empty.Description>
 		</Empty.Header>
 		<Empty.Content>
-			<Button href={resolve('/')}>Show all tables</Button>
+			<Button href={resolve('/')}>Go to structures</Button>
 		</Empty.Content>
 	</Empty.Root>
 {/if}

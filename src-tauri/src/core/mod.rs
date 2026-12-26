@@ -17,6 +17,7 @@ pub mod linked;
 pub mod matching;
 pub mod samples;
 pub mod staging;
+pub mod structures;
 
 use std::sync::Arc;
 

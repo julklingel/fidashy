@@ -1,6 +1,6 @@
 import { createContext } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
-import { catalog, messageOf, type ColumnPlace, type Position, type Table } from '#lib/api/index.ts';
+import { catalog, messageOf, type ColumnPlace, type Table } from '#lib/api/index.ts';
 
 /** The tables in the database, shared by the whole app. */
 export class Catalog {
@@ -51,22 +51,6 @@ export class Catalog {
 
 	async drop(name: string) {
 		await catalog.drop(name);
-		await this.refresh();
-	}
-
-	/** Remembers where tables are in the structure view, which shows them there right away. */
-	async savePositions(positions: ReadonlyMap<string, Position>) {
-		this.tables = this.tables.map((table) => ({
-			...table,
-			position: positions.get(table.name) ?? table.position
-		}));
-		await catalog.savePositions(
-			Array.from(positions, ([table, position]) => ({ table, ...position }))
-		);
-	}
-
-	async resetPositions() {
-		await catalog.resetPositions();
 		await this.refresh();
 	}
 

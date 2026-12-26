@@ -1,90 +1,61 @@
 <script lang="ts">
 	import LayoutGridIcon from '@lucide/svelte/icons/layout-grid';
-	import Link2Icon from '@lucide/svelte/icons/link-2';
-	import { toast } from 'svelte-sonner';
+	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { messageOf } from '#lib/api/index.ts';
 	import * as Alert from '#lib/components/ui/alert/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Empty from '#lib/components/ui/empty/index.ts';
-	import { Input } from '#lib/components/ui/input/index.ts';
 	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
 	import PageHeader from '#lib/features/shell/PageHeader.svelte';
-	import StructureCanvas from '#lib/features/structure/StructureCanvas.svelte';
-	import { count } from '#lib/format.ts';
+	import NewStructure from '#lib/features/structure/NewStructure.svelte';
+	import { lastOpen, structureLink } from '#lib/features/structure/open.ts';
+	import { useStructures } from '#lib/features/structure/structures.svelte.ts';
 
+	/** Opens the last structure. There is only something to see here if there is none. */
 	const catalog = useCatalog();
+	const structures = useStructures();
+	const error = $derived(catalog.error ?? structures.error);
+	const loaded = $derived(catalog.loaded && structures.loaded);
 
-	let search = $state('');
+	let creating = $state(false);
 
-	const term = $derived(search.trim().toLowerCase());
-	const found = $derived.by(() => {
-		if (!term) return catalog.tables;
-		return catalog.tables.filter(
-			(table) =>
-				table.name.toLowerCase().includes(term) ||
-				table.columns.some((column) => column.name.toLowerCase().includes(term))
-		);
+	$effect(() => {
+		const structure = loaded && !error && lastOpen(structures.all);
+		if (structure) void goto(structureLink(structure.id), { replace: true });
 	});
-
-	async function tidyUp() {
-		try {
-			await catalog.resetPositions();
-		} catch (error) {
-			toast.error(messageOf(error));
-		}
-	}
 </script>
 
-<PageHeader
-	title="Structure"
-	detail={catalog.tables.length > 0 ? count(catalog.tables.length, 'table') : undefined}
->
-	{#snippet actions()}
-		{#if catalog.tables.length > 0}
-			<Input
-				type="search"
-				class="w-56"
-				placeholder="Find a table or column"
-				aria-label="Find a table or column"
-				bind:value={search}
-			/>
-			<Button
-				variant="outline"
-				disabled={!catalog.tables.some((table) => table.position)}
-				onclick={tidyUp}
-			>
-				Tidy up
-			</Button>
-			<Button variant="outline" href={resolve('/link')}>
-				<Link2Icon data-icon="inline-start" /> Link tables
-			</Button>
-		{/if}
-	{/snippet}
-</PageHeader>
+<PageHeader title="Structures" />
 
-{#if catalog.error}
+{#if error}
 	<Alert.Root variant="destructive" class="m-4 w-auto">
 		<Alert.Title>The tables could not be loaded</Alert.Title>
-		<Alert.Description>{catalog.error}</Alert.Description>
+		<Alert.Description>{error}</Alert.Description>
 	</Alert.Root>
-{:else if catalog.loaded && catalog.tables.length === 0}
+{:else if loaded && structures.all.length === 0}
 	<Empty.Root class="h-full">
 		<Empty.Header>
 			<Empty.Media variant="icon"><LayoutGridIcon /></Empty.Media>
-			<Empty.Title>No tables yet</Empty.Title>
-			<Empty.Description>
-				Drop CSV files anywhere in this window, or choose them yourself.
-			</Empty.Description>
+			{#if catalog.tables.length === 0}
+				<Empty.Title>No tables yet</Empty.Title>
+				<Empty.Description>
+					Drop CSV files anywhere in this window, or choose them yourself.
+				</Empty.Description>
+			{:else}
+				<Empty.Title>No structures yet</Empty.Title>
+				<Empty.Description>
+					A structure shows the tables that you choose, and the links between them.
+				</Empty.Description>
+			{/if}
 		</Empty.Header>
 		<Empty.Content>
-			<Button href={resolve('/import')}>Import CSV</Button>
+			{#if catalog.tables.length === 0}
+				<Button href={resolve('/import')}>Import CSV</Button>
+			{:else}
+				<Button onclick={() => (creating = true)}>New structure</Button>
+			{/if}
 		</Empty.Content>
 	</Empty.Root>
-{:else if found.length === 0 && catalog.loaded}
-	<p class="py-16 text-center text-muted-foreground">
-		No table or column contains “{search.trim()}”.
-	</p>
-{:else}
-	<StructureCanvas tables={found} filtered={term !== ''} />
 {/if}
+
+<NewStructure bind:open={creating} />
