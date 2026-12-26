@@ -274,6 +274,7 @@ fn prepare_table(connection: &Connection, wanted: &Categorization) -> AppResult<
         list_id: wanted.list_id.clone(),
         identifying: wanted.identifying.clone(),
         context: wanted.context.clone(),
+        preview: Vec::new(),
         category: names.claim(categories::CATEGORY),
         subcategory: names.claim(categories::SUBCATEGORY),
         origin: names.claim(categories::ORIGIN),

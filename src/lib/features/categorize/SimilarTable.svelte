@@ -1,17 +1,18 @@
 <script lang="ts">
 	import type { SvelteSet } from 'svelte/reactivity';
-	import type { SimilarGroup, SimilarRow } from '#lib/api/index.ts';
+	import type { Column, SimilarGroup, SimilarRow } from '#lib/api/index.ts';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.ts';
+	import { columnTypes } from '#lib/features/catalog/column-type.ts';
 	import { count, formatNumber } from '#lib/format.ts';
 
 	interface Props {
-		columns: string[];
+		columns: Column[];
 		groups: SimilarGroup[];
 		/** Rows that keep their category. */
 		unticked: SvelteSet<number>;
 	}
 
-	/** Similar rows to choose from, with the columns that make them similar. */
+	/** Similar rows to choose from, with the columns that the user wants to see. */
 	let { columns, groups, unticked }: Props = $props();
 
 	const all = $derived(groups.flatMap((group) => group.rows));
@@ -39,10 +40,17 @@
 		<thead class="sticky top-0 z-10 bg-sidebar shadow-[0_1px_0_var(--border)]">
 			<tr>
 				<th class="w-8 py-2 pl-3">{@render several(all, 'All rows')}</th>
-				{#each columns as column (column)}
-					<th class="px-2 py-2 font-medium">{column}</th>
+				{#each columns as { name, type } (name)}
+					<th
+						class={[
+							'px-2 py-2 font-medium whitespace-nowrap',
+							columnTypes[type].numeric && 'text-right'
+						]}
+					>
+						{name}
+					</th>
 				{/each}
-				{#if hasCurrent}<th class="px-2 py-2 font-medium">Category now</th>{/if}
+				{#if hasCurrent}<th class="px-2 py-2 font-medium whitespace-nowrap">Category now</th>{/if}
 			</tr>
 		</thead>
 		{#each groups as group (group.pattern)}
@@ -67,8 +75,16 @@
 								}
 							/>
 						</td>
-						{#each values as value, index (index)}
-							<td class="max-w-64 truncate px-2 py-1.5" title={value}>{value}</td>
+						{#each columns as { name, type }, index (name)}
+							<td
+								class={[
+									'max-w-64 truncate px-2 py-1.5',
+									columnTypes[type].numeric && 'text-right tabular-nums'
+								]}
+								title={values[index]}
+							>
+								{values[index]}
+							</td>
 						{/each}
 						{#if hasCurrent}<td class="max-w-48 truncate px-2 py-1.5">{current}</td>{/if}
 					</tr>

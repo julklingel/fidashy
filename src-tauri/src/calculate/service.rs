@@ -312,6 +312,7 @@ mod tests {
             list_id: "list".into(),
             identifying: vec!["kind".into()],
             context: vec![],
+            preview: vec!["id".into(), "kind".into()],
             category: "a".into(),
             subcategory: "b".into(),
             origin: "c".into(),
@@ -330,6 +331,7 @@ mod tests {
         assert_eq!(table.layout, [place("Kind"), place("id")]);
         let found = categories::find(&state.db.reader().unwrap(), "account").unwrap().unwrap();
         assert_eq!(found.identifying, ["Kind"]);
+        assert_eq!(found.preview, ["id", "Kind"]);
 
         // Nothing is left for later tables with the same name.
         drop_table(&state, "account").unwrap();

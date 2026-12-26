@@ -133,6 +133,18 @@ pub async fn find_similar_rows(
     run_blocking(move || rows::find_similar(&state, &place, &entry_id)).await
 }
 
+/// Remembers which columns to show of similar rows, and reads them for the rows that are shown now.
+#[tauri::command]
+pub async fn show_similar_columns(
+    state: State<'_, AppState>,
+    table: String,
+    columns: Vec<String>,
+    rows: Vec<u64>,
+) -> AppResult<Vec<Vec<Option<String>>>> {
+    let state = state.inner().clone();
+    run_blocking(move || rows::show_columns(&state, &table, &columns, &rows)).await
+}
+
 /// Gives all rows of some kinds a category, except for single ones.
 #[tauri::command]
 pub async fn assign_similar_rows(

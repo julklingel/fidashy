@@ -49,6 +49,14 @@ CREATE TABLE IF NOT EXISTS categories.context_columns (
     PRIMARY KEY (table_name, position)
 );
 
+-- The columns that the user wants to see of similar rows. Without any, those are the identifying ones.
+CREATE TABLE IF NOT EXISTS categories.preview_columns (
+    table_name VARCHAR NOT NULL,
+    position INTEGER NOT NULL,
+    column_name VARCHAR NOT NULL,
+    PRIMARY KEY (table_name, position)
+);
+
 -- What the user decided for a kind of row, see `categorize/pattern.rs`.
 CREATE TABLE IF NOT EXISTS categories.memory (
     list_id VARCHAR NOT NULL,

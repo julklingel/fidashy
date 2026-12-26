@@ -98,6 +98,7 @@ pub fn run() {
             categorize::controller::clear_automatic_categories,
             categorize::controller::assign_category,
             categorize::controller::find_similar_rows,
+            categorize::controller::show_similar_columns,
             categorize::controller::assign_similar_rows,
             categorize::controller::remember_category,
             ai::controller::ai_model_status,
