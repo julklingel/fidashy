@@ -80,6 +80,8 @@ pub enum ChartKind {
     Table,
     /// A value for each pair of an x value and a category.
     Matrix,
+    /// Answers questions about the table. Only the table is of use for it.
+    Chat,
 }
 
 impl ChartKind {

@@ -5,6 +5,7 @@ mod calculate;
 mod catalog;
 mod categorize;
 mod chart;
+mod chat;
 mod clean;
 mod core;
 mod dashboard;
@@ -44,6 +45,7 @@ pub fn run() {
         .setup(|app| {
             app.manage(open_state(app)?);
             app.manage(Views::default());
+            app.manage(chat::Profiles::default());
             app.manage(open_ai(app)?);
             Ok(())
         })
@@ -107,11 +109,13 @@ pub fn run() {
             categorize::controller::show_similar_columns,
             categorize::controller::assign_similar_rows,
             categorize::controller::remember_category,
-            ai::controller::ai_model_status,
+            ai::controller::ai_status,
+            ai::controller::choose_ai_model,
             ai::controller::download_ai_model,
             ai::controller::remove_ai_model,
             ai::controller::stop_ai,
             chart::controller::chart_data,
+            chat::controller::ask_about_table,
             filter::controller::check_filters,
             filter::controller::filter_choices,
             dashboard::controller::list_dashboards,

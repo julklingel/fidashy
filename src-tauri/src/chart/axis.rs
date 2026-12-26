@@ -106,7 +106,11 @@ impl Limits {
                 times: 60,
                 chosen_times: 2_000,
             },
-            ChartKind::Pie | ChartKind::Radial | ChartKind::Card | ChartKind::Table => Self {
+            ChartKind::Pie
+            | ChartKind::Radial
+            | ChartKind::Card
+            | ChartKind::Table
+            | ChartKind::Chat => Self {
                 names: MAX_PARTS,
                 numbers: None,
                 ranges: 0,

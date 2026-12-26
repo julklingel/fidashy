@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { describeRun, formatMemory } from './describe.ts';
+import { describeComputer, describeRun, formatMemory } from './describe.ts';
 
 it('describes what a run did', () => {
 	const run = { done: 10, total: 20, categorized: 7, unsure: 0, stopped: false };
@@ -16,4 +16,12 @@ it('describes what a run did', () => {
 it('shows memory as it is sold', () => {
 	expect(formatMemory(17_179_869_184)).toBe('16 GB');
 	expect(formatMemory(16_700_000_000)).toBe('16 GB');
+});
+
+it('says what the recommendation is based on', () => {
+	const status = { models: [], chosen: null, recommended: null, memory: 17_179_869_184 };
+	expect(describeComputer({ ...status, isAccelerated: true })).toBe(
+		'This computer has 16 GB of memory, and its graphics chip speeds up the AI.'
+	);
+	expect(describeComputer({ ...status, isAccelerated: false })).toContain('on its processor');
 });

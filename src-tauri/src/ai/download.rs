@@ -1,4 +1,4 @@
-//! Fetches the model once, checks it, and removes it again.
+//! Fetches models, checks them, and removes them again.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
@@ -7,33 +7,10 @@ use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 
-use super::model::{ModelStatus, Progress};
+use super::catalog::{self, Model};
+use super::model::Progress;
 use super::{Ai, Task};
 use crate::core::error::{AppError, AppResult};
-
-struct Source<'a> {
-    name: &'a str,
-    file: &'a str,
-    url: &'a str,
-    size: u64,
-    /// SHA-256 of the file. Another one is never used, wherever it came from.
-    checksum: &'a str,
-}
-
-const QWEN: Source<'static> = Source {
-    name: "Qwen3.5-4B",
-    file: "Qwen3.5-4B-Q4_K_M.gguf",
-    url: "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf",
-    size: 2_740_937_888,
-    checksum: "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
-};
-
-const GIB: u64 = 1 << 30;
-/// Measured while the model was running.
-const NEEDED_MEMORY: u64 = 5 * GIB;
-/// The system, a browser and Fidashy itself need the rest. Computers report a bit less memory than
-/// they are sold with.
-const COMFORTABLE_MEMORY: u64 = 11 * GIB;
 
 /// The file comes in parts of this size, so a connection that hangs is noticed.
 const PART: u64 = 32 << 20;
@@ -41,41 +18,18 @@ const PART_TIMEOUT: Duration = Duration::from_secs(300);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 
 impl Ai {
-    pub fn status(&self) -> ModelStatus {
-        let mut system = sysinfo::System::new();
-        system.refresh_memory();
-        let memory = system.total_memory();
-        ModelStatus {
-            name: QWEN.name.into(),
-            is_installed: self.path(&QWEN).exists(),
-            size: QWEN.size,
-            downloaded: size(&self.partial_path(&QWEN)),
-            needed_memory: NEEDED_MEMORY,
-            memory,
-            has_enough_memory: memory >= COMFORTABLE_MEMORY,
-        }
-    }
-
-    /// The path of the model, if it was downloaded.
-    pub fn installed(&self) -> AppResult<PathBuf> {
-        let path = self.path(&QWEN);
-        if path.exists() {
-            Ok(path)
-        } else {
-            Err(AppError::invalid("Download the AI model first."))
-        }
-    }
-
-    /// Downloads the model and continues where the last download ended. Returns false if it was
+    /// Downloads a model and continues where its last download ended. Returns false if it was
     /// stopped.
-    pub fn download(&self, on_progress: impl Fn(Progress)) -> AppResult<bool> {
-        self.run(|task| self.fetch(&QWEN, task, on_progress))
+    pub fn download(&self, id: &str, on_progress: impl Fn(Progress)) -> AppResult<bool> {
+        let model = catalog::find(id)?;
+        self.run(|task| self.fetch(model, task, on_progress))
     }
 
-    /// Deletes the model, also if only a part of it is there.
-    pub fn remove(&self) -> AppResult<()> {
+    /// Deletes a model, also if only a part of it is there.
+    pub fn remove(&self, id: &str) -> AppResult<()> {
+        let model = catalog::find(id)?;
         self.run(|_| {
-            for path in [self.path(&QWEN), self.partial_path(&QWEN)] {
+            for path in [self.path(model), self.partial_path(model)] {
                 match fs::remove_file(path) {
                     Err(error) if error.kind() != ErrorKind::NotFound => return Err(error.into()),
                     _ => {}
@@ -85,23 +39,18 @@ impl Ai {
         })
     }
 
-    fn path(&self, source: &Source) -> PathBuf {
-        self.folder.join(source.file)
+    pub(super) fn path(&self, model: &Model) -> PathBuf {
+        self.folder.join(model.file)
     }
 
-    fn partial_path(&self, source: &Source) -> PathBuf {
-        self.folder.join(format!("{}.part", source.file))
+    pub(super) fn partial_path(&self, model: &Model) -> PathBuf {
+        self.folder.join(format!("{}.part", model.file))
     }
 
-    fn fetch(
-        &self,
-        source: &Source,
-        task: &Task,
-        on_progress: impl Fn(Progress),
-    ) -> AppResult<bool> {
+    fn fetch(&self, model: &Model, task: &Task, on_progress: impl Fn(Progress)) -> AppResult<bool> {
         fs::create_dir_all(&self.folder)?;
-        let path = self.partial_path(source);
-        if size(&path) > source.size {
+        let path = self.partial_path(model);
+        if size(&path) > model.size {
             fs::remove_file(&path)?;
         }
         let mut hash = Sha256::new();
@@ -128,11 +77,11 @@ impl Ai {
             .timeout_global(Some(PART_TIMEOUT))
             .build()
             .into();
-        on_progress(Progress { done, total: source.size });
-        while done < source.size {
-            let end = source.size.min(done + PART);
+        on_progress(Progress { done, total: model.size });
+        while done < model.size {
+            let end = model.size.min(done + PART);
             let mut response = agent
-                .get(source.url)
+                .get(model.url)
                 .header("Range", format!("bytes={done}-{}", end - 1))
                 .call()
                 .map_err(offline)?;
@@ -151,24 +100,24 @@ impl Ai {
                 file.write_all(&buffer[..count])?;
                 hash.update(&buffer[..count]);
                 done += count as u64;
-                on_progress(Progress { done, total: source.size });
+                on_progress(Progress { done, total: model.size });
             }
         }
         file.sync_all()?;
         drop(file);
         let checksum: String = hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
-        if checksum != source.checksum {
+        if checksum != model.checksum {
             fs::remove_file(&path)?;
             return Err(AppError::Internal(
                 "The downloaded AI model is not the expected file, so it was deleted.".into(),
             ));
         }
-        fs::rename(&path, self.path(source))?;
+        fs::rename(&path, self.path(model))?;
         Ok(true)
     }
 }
 
-fn size(path: &std::path::Path) -> u64 {
+pub(super) fn size(path: &std::path::Path) -> u64 {
     fs::metadata(path).map_or(0, |file| file.len())
 }
 
@@ -223,12 +172,12 @@ mod tests {
         let checksum: String =
             Sha256::digest(&content).iter().map(|byte| format!("{byte:02x}")).collect();
         let url = serve(content.clone());
-        let source = Source {
-            name: "",
+        let model = Model {
             file: "model",
             url: &url,
             size: content.len() as u64,
             checksum: &checksum,
+            ..catalog::MODELS[0]
         };
 
         let task = Task::default();
@@ -237,10 +186,10 @@ mod tests {
                 task.stop();
             }
         };
-        assert!(!ai.fetch(&source, &task, stop_early).unwrap());
-        let before = size(&ai.partial_path(&source));
-        assert!(before > 0 && before < source.size);
-        assert!(!ai.path(&source).exists());
+        assert!(!ai.fetch(&model, &task, stop_early).unwrap());
+        let before = size(&ai.partial_path(&model));
+        assert!(before > 0 && before < model.size);
+        assert!(!ai.path(&model).exists());
 
         let first = std::cell::Cell::new(None);
         let note = |progress: Progress| {
@@ -248,12 +197,12 @@ mod tests {
                 first.set(Some(progress.done));
             }
         };
-        assert!(ai.fetch(&source, &Task::default(), note).unwrap());
+        assert!(ai.fetch(&model, &Task::default(), note).unwrap());
         assert_eq!(first.get(), Some(before));
-        assert!(fs::read(ai.path(&source)).unwrap() == content);
-        assert!(!ai.partial_path(&source).exists());
+        assert!(fs::read(ai.path(&model)).unwrap() == content);
+        assert!(!ai.partial_path(&model).exists());
 
-        let other = Source { file: "other", checksum: "00", ..source };
+        let other = Model { file: "other", checksum: "00", ..model };
         assert!(ai.fetch(&other, &Task::default(), |_| {}).is_err());
         assert!(!ai.path(&other).exists() && !ai.partial_path(&other).exists());
     }

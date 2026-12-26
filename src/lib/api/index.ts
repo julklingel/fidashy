@@ -34,6 +34,7 @@ import type {
 export * from './ai.ts';
 export * from './calculate.ts';
 export * from './categories.ts';
+export * from './chat.ts';
 export * from './dashboards.ts';
 export * from './filters.ts';
 export * from './structures.ts';

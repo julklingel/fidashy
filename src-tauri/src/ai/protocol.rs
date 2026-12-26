@@ -24,6 +24,13 @@ pub trait Writer {
     ) -> AppResult<()>;
 }
 
+/// Writes several texts about the same thing.
+pub trait Reader: Writer {
+    /// Everything that is written afterwards continues this text. It is read only once, which is what
+    /// takes longest without a graphics chip.
+    fn remember(&mut self, background: &str) -> AppResult<()>;
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Question {
     pub text: String,
@@ -42,12 +49,13 @@ pub struct Example {
 pub enum Request {
     Options(Vec<String>),
     Questions(Vec<Question>),
+    Background(String),
     Write { request: String, grammar: String },
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Response {
-    /// The model is loaded, the options are set, or a text is finished.
+    /// The model is loaded, the options are set, the background is read, or a text is finished.
     Ready,
     /// The next part of a text.
     Text(String),
@@ -58,7 +66,7 @@ pub enum Response {
 
 /// Lets several runs in a test share a model, because loading it takes long.
 #[cfg(test)]
-impl Writer for &mut (dyn Writer + '_) {
+impl<W: Writer + ?Sized> Writer for &mut W {
     fn write(
         &mut self,
         request: &str,

@@ -71,6 +71,7 @@ Each feature is a module with the same parts:
 | `chart`      | Turns a table into the few points that a chart draws                                                         |
 | `dashboard`  | Stores dashboards, their charts and where the cards are                                                      |
 | `categorize` | Lists of categories, and which rows are in them                                                              |
+| `chat`       | Turns a question about a table into one query, or into a change of the dashboard                             |
 
 Features may use `core`, but not each other.
 
@@ -220,13 +221,47 @@ a row.
   result and saves it.
 - `link/suggest.rs` pairs columns of a linked table whose names differ. The interface pairs the same names
   before, which also works without the model. Only columns with types that fit can become a pair.
+- `ai/catalog.rs` lists the models to choose from, with the address, checksum and memory of each, and
+  recommends the largest one that runs well on this computer. All of them read the same kind of request
+  (`START` and `ANSWER` in `ai/helper.rs`), so check that before you add one from another family. The user
+  can have several, and the chosen one does all the work. Without a graphics chip, only the small ones are
+  fast enough to be recommended. Only builds for Macs with an Apple chip use the graphics chip so far.
 - The model runs in a helper process: the app starts itself with a special argument and talks to it
   over standard input and output. A crash cannot take the app down, and the memory is free after a run.
+  Only a conversation keeps it for a few minutes.
 - Tests use a fake `Judge` or `Writer`. To test the real model, download it in the app and run
   `FIDASHY_MODEL=<path of the .gguf file> cargo test the_model -- --ignored --test-threads 1`. Run these
   after a change to what the model reads, because a few words can make the results better or worse.
-- The download is the only network access. `ai/download.rs` has the address and the checksum of the
-  file.
+- The downloads that the user starts are the only network access. A file with another checksum than the
+  one in `ai/catalog.rs` is deleted.
+
+### Questions about a table
+
+A dashboard can have a chat (`ChartKind::Chat`) about one table. The model never writes SQL. It picks one
+of the actions in `chat/action.rs`, such as `calculate` or `setDates`, and fills in its fields. Free SQL
+from a small model runs often but is wrong too often, and nobody would notice.
+
+- `chat/profile.rs` reads the table once after each change: the range of numbers and dates, all values
+  of text columns that have at most 40, and typical ones of the others. That is how the model
+  finds “external vendors” in a column with categories.
+- The grammar in `chat/action.rs` only allows columns and values that exist. Each condition also has to name the
+  words of the question that it comes from, and the grammar only offers those. A condition without
+  words of its own is dropped.
+- `chat/query.rs` turns the action into one aggregating query with the filters that charts use
+  (`core/filters.rs`). Only a few numbers or rows leave DuckDB. If a name is not in the table, it looks
+  for similar ones instead of answering with zero.
+- A question after others is first completed by the model, so that “and in 2025?” becomes a question of its
+  own (`completion`). The steps show the result.
+- Numbers in an answer come from DuckDB and never from the model. The interface always shows which rows
+  count, and the steps and the SQL on request (`ChatSteps`).
+- In columns with amounts below zero, those are payments. “Spent” means only them, shown as a positive number.
+- The backend changes nothing itself. The interface carries out changes (`ChatHost`), so that they reach other windows and can be
+  undone. It asks before it categorizes rows.
+- The model reads the description of the table only once (`Reader::remember`), and its process stays for
+  five minutes after a question (`Ai::converse`). That makes the next answer several times faster.
+- Conversations are kept until the app closes. They are not stored.
+- To add an action, add it to `Action`, its rule to `grammar`, and an `Outcome` for `ChatAnswer`. Then run
+  `the_model_answers_questions`, which has questions in English and German.
 
 ### Duplicates
 

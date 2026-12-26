@@ -4,7 +4,17 @@ import type { Filter, Period } from './filters.ts';
 /** Mirrors `core/charts.rs`, and the models of `dashboard` and `chart` in `src-tauri/src`. */
 
 export type ChartKind =
-	'bar' | 'horizontalBar' | 'line' | 'area' | 'pie' | 'radial' | 'card' | 'table' | 'matrix';
+	| 'bar'
+	| 'horizontalBar'
+	| 'line'
+	| 'area'
+	| 'pie'
+	| 'radial'
+	| 'card'
+	| 'table'
+	| 'matrix'
+	/** Answers questions about the table, so it has none of the other choices. */
+	| 'chat';
 /** Only cards, tables and matrices can have a median. */
 export type Aggregate = 'count' | 'sum' | 'average' | 'median' | 'min' | 'max';
 export type Grain =

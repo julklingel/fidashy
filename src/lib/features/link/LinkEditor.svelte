@@ -53,7 +53,7 @@
 	);
 	const origin = $derived(structure ? structureLink(structure.id) : resolve('/'));
 
-	const hasModel = $derived(ai.status?.isInstalled ?? false);
+	const hasModel = $derived(ai.isInstalled);
 	let pairing = $state(false);
 	onDestroy(() => pairing && void ai.stop());
 
