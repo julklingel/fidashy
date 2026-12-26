@@ -4,8 +4,8 @@ import type { PlotRow } from './plot.ts';
 
 /** A point of the chart, or only the part of it that belongs to one category. */
 export interface PointRef {
-	/** Position in `ChartData.points`. */
-	point: number;
+	/** Position in `ChartData.points`. All points if missing, like in the sum of a column. */
+	point: number | null;
 	/** Position in `ChartData.series`. All categories if missing. */
 	series: number | null;
 	/** Position in the `details` of the point. The whole point if missing. */
@@ -30,19 +30,23 @@ export function pointFilters(
 	{ points, series, seriesEnds }: ChartData,
 	ref: PointRef
 ): Filter[] {
-	const point = points[ref.point];
+	const point = ref.point === null ? undefined : points[ref.point];
 	const category = ref.series === null ? undefined : series[ref.series];
-	if (!point) return [];
+	if (!point && ref.point !== null) return [];
 
 	const end = ref.series === null ? null : (seriesEnds[ref.series] ?? null);
-	const added =
-		point.end !== null && point.x.type === 'value'
-			? between(spec.x, point.x.value ?? '', point.end)
-			: matching(
-					spec.x,
-					point.x,
-					points.map(({ x }) => x)
-				);
+	const added: Filter[] = [];
+	if (point) {
+		added.push(
+			...(point.end !== null && point.x.type === 'value'
+				? between(spec.x, point.x.value ?? '', point.end)
+				: matching(
+						spec.x,
+						point.x,
+						points.map(({ x }) => x)
+					))
+		);
+	}
 	const detail = detailOf(point, ref);
 	if (detail && spec.detail !== null) {
 		added.push(
@@ -51,7 +55,9 @@ export function pointFilters(
 				: matching(spec.detail, detail.x, []))
 		);
 	}
-	if (category && spec.category !== null && spec.category !== spec.x) {
+	// Names of the same column are the same names. Periods can be years here and months there.
+	const isRepeated = point !== undefined && end === null && spec.category === spec.x;
+	if (category && spec.category !== null && !isRepeated) {
 		added.push(
 			...(end !== null && category.type === 'value'
 				? between(spec.category, category.value ?? '', end)
@@ -95,14 +101,14 @@ export function describePoint(
 	{ axis, points, series, seriesAxis, detailAxis }: ChartData,
 	ref: PointRef
 ): string {
-	const point = points[ref.point];
+	const point = ref.point === null ? undefined : points[ref.point];
 	const detail = detailOf(point, ref);
 	const category = ref.series === null ? undefined : series[ref.series];
 	const labels: string[] = [];
 	if (category) labels.push(formatLabel(category, seriesAxis));
 	if (detail) labels.push(formatLabel(detail.x, detailAxis));
 	// The name of a month already has its year.
-	if (!detail || spec.detail !== spec.x)
+	if (ref.point !== null && (!detail || spec.detail !== spec.x))
 		labels.push(formatLabel(point?.x ?? { type: 'other' }, axis));
 	return labels.join(', ');
 }

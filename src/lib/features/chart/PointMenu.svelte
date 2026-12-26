@@ -20,6 +20,7 @@
 	const choices = $derived.by(() => {
 		if (!target) return [];
 		const choices = [target];
+		if (target.point === null) return choices;
 		if (target.series !== null) choices.push({ ...target, series: null });
 		if (target.detail != null) choices.push({ point: target.point, series: null });
 		return choices;

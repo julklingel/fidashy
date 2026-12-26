@@ -130,13 +130,12 @@
 	}
 
 	export function pointAt({ target }: MouseEvent): PointRef | null {
-		const element = target as Element | null;
-		const cell = element?.closest<HTMLElement>('[data-point]');
-		// The button of a row only opens it.
-		if (!cell || element?.closest('button')) return null;
+		// Headers and sums of columns have no point, as they stand for all rows.
+		const cell = (target as Element | null)?.closest<HTMLElement>('[data-point], [data-series]');
+		if (!cell) return null;
 		const { point, series, detail } = cell.dataset;
 		return {
-			point: Number(point),
+			point: point ? Number(point) : null,
 			series: series ? Number(series) : null,
 			detail: detail ? Number(detail) : null
 		};
@@ -209,7 +208,7 @@
 							title={value}
 							data-point={value ? point : undefined}
 							data-detail={detail}
-							data-series={series}
+							data-series={value ? series : undefined}
 						>
 							{value}
 						</Table.Cell>
@@ -223,7 +222,14 @@
 				<Table.Row>
 					<Table.Head scope="row" class="sticky left-0 z-10 h-7 bg-muted">{totalName}</Table.Head>
 					{#each columns as { series, total } (series)}
-						<Table.Cell class="truncate py-1 text-right tabular-nums" title={total}>
+						<Table.Cell
+							class={cn(
+								'truncate py-1 text-right tabular-nums',
+								series !== null && spec.category !== null && 'hover:bg-accent'
+							)}
+							title={total}
+							data-series={series}
+						>
 							{total}
 						</Table.Cell>
 					{/each}
@@ -238,6 +244,7 @@
 	<Table.Head
 		class={cn('h-7 p-0', by === 'name' && 'sticky left-0 z-10 bg-card')}
 		style="width: {width}px"
+		data-series={typeof by === 'number' ? by : undefined}
 		aria-sort={sorted ? (sorted.descending ? 'descending' : 'ascending') : 'none'}
 	>
 		<div class="flex size-full">

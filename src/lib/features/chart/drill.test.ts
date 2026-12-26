@@ -84,6 +84,33 @@ it('finds a period in the columns of a matrix', () => {
 	expect(describePoint(byDay, months, { point: 0, series: 0 })).toBe('Jan 2024, Rome');
 });
 
+it('finds a whole column of a matrix', () => {
+	const months: ChartData = {
+		...data(
+			[{ x: value('2024-01-01T00:00:00'), end: '2025-01-01T00:00:00' }],
+			[value('2024-02-01T00:00:00')]
+		),
+		seriesAxis: { type: 'time', grain: 'month' },
+		seriesEnds: ['2024-03-01T00:00:00']
+	};
+	const february = [
+		filter('day', 'atLeast', '2024-02-01'),
+		filter('day', 'lessThan', '2024-03-01')
+	];
+	const byDay = { ...spec, kind: 'matrix' as const, category: 'day' };
+	const column = { point: null, series: 0 };
+	expect(pointFilters(byDay, months, column)).toEqual(february);
+	expect(describePoint(byDay, months, column)).toBe('Feb 2024');
+	// Also where the rows are periods of the same dates.
+	const years = { ...byDay, x: 'day' };
+	expect(pointFilters(years, months, column)).toEqual(february);
+	expect(pointFilters(years, months, { point: 0, series: 0 })).toEqual([
+		filter('day', 'atLeast', '2024-01-01'),
+		filter('day', 'lessThan', '2025-01-01'),
+		...february
+	]);
+});
+
 it('finds the rows inside a group', () => {
 	const kinds = data([{ x: value('Food'), details: [{ x: value(null), end: null, values: [1] }] }]);
 	const grouped = { ...spec, kind: 'matrix' as const, detail: 'part' };

@@ -43,7 +43,10 @@
 
 	function locate(event: MouseEvent): PointRef | null {
 		const point = drawing?.pointAt(event) ?? null;
-		return point && spec.category === null ? { ...point, series: null } : point;
+		if (!point) return null;
+		const series = spec.category === null ? null : point.series;
+		// The sum of everything limits nothing.
+		return point.point === null && series === null ? null : { ...point, series };
 	}
 
 	function locateForMenu(event: MouseEvent): PointRef | null {
@@ -65,6 +68,8 @@
 	}
 
 	function pick(event: MouseEvent) {
+		// Buttons in a matrix sort and open it.
+		if ((event.target as Element).closest('button')) return;
 		const point = locate(event);
 		if (point) onpick?.(pointRows(spec, data, point));
 	}
