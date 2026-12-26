@@ -115,7 +115,7 @@ export class CategoryEditing {
 				toast.success(`Categorized ${count(categorized, 'row')} from your earlier decisions`);
 			if (open === 0) return;
 			if (ai.busy) toast.info('The AI model is busy with something else.');
-			else if (ai.status?.isInstalled) void ai.categorize(this.table);
+			else if (ai.isInstalled) void ai.categorize(this.table);
 			else {
 				toast.info(`${count(open, 'row')} are of a kind that Fidashy does not know yet`, {
 					description: 'Choose their category yourself, or let an AI on this computer do it.',

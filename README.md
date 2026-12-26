@@ -214,13 +214,18 @@ a row.
   result and saves it.
 - `link/suggest.rs` pairs columns of a linked table whose names differ. The interface pairs the same names
   before, which also works without the model. Only columns with types that fit can become a pair.
+- `ai/catalog.rs` lists the models to choose from, with the address, checksum and memory of each, and
+  recommends the largest one that runs well on this computer. All of them read the same kind of request
+  (`START` and `ANSWER` in `ai/helper.rs`), so check that before you add one from another family. The user
+  can have several, and the chosen one does all the work. Without a graphics chip, only the small ones are
+  fast enough to be recommended. Only builds for Macs with an Apple chip use the graphics chip so far.
 - The model runs in a helper process: the app starts itself with a special argument and talks to it
   over standard input and output. A crash cannot take the app down, and the memory is free after a run.
 - Tests use a fake `Judge` or `Writer`. To test the real model, download it in the app and run
   `FIDASHY_MODEL=<path of the .gguf file> cargo test the_model -- --ignored --test-threads 1`. Run these
   after a change to what the model reads, because a few words can make the results better or worse.
-- The download is the only network access. `ai/download.rs` has the address and the checksum of the
-  file.
+- The downloads that the user starts are the only network access. A file with another checksum than the
+  one in `ai/catalog.rs` is deleted.
 
 ### Duplicates
 

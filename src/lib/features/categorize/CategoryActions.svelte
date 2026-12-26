@@ -78,7 +78,7 @@
 				>
 					Remove automatic categories
 				</DropdownMenu.Item>
-				<DropdownMenu.Item onSelect={() => (ai.configuring = true)}>AI model…</DropdownMenu.Item>
+				<DropdownMenu.Item onSelect={() => (ai.configuring = true)}>AI models…</DropdownMenu.Item>
 			</DropdownMenu.Group>
 		</DropdownMenu.Content>
 	</DropdownMenu.Root>

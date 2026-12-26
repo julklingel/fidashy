@@ -5,6 +5,7 @@ import {
 	categories,
 	messageOf,
 	type AiProgress,
+	type AiStatus,
 	type ModelStatus,
 	type Progress
 } from '#lib/api/index.ts';
@@ -15,12 +16,13 @@ import { describeRun } from './describe.ts';
 const REFRESH_MS = 3000;
 
 /**
- * The AI model and what it is doing, shared by the whole window. A download or a run goes on when
+ * The AI models and what the chosen one is doing, shared by the whole window. A download or a run goes on when
  * the user opens something else.
  */
 export class Ai {
-	status = $state.raw<ModelStatus | null>(null);
-	download = $state.raw<Progress | null>(null);
+	status = $state.raw<AiStatus | null>(null);
+	/** The model that is being downloaded. */
+	download = $state.raw<({ id: string } & Progress) | null>(null);
 	run = $state.raw<{ table: string; progress: AiProgress | null } | null>(null);
 	/** The category table that the model suggests categories for. */
 	suggesting = $state.raw<{ list: string; table: string; found: number } | null>(null);
@@ -29,11 +31,16 @@ export class Ai {
 	/** Grows when a run has saved more categories. */
 	version = $state(0);
 	stopping = $state(false);
-	/** Whether the dialog about the model is open. */
+	/** Whether the dialog about the models is open. */
 	configuring = $state(false);
 
 	/** `onfinished` is called after a run, when all its changes are saved. */
 	constructor(readonly onfinished: () => void) {}
+
+	/** Whether there is a model that can do the work. */
+	get isInstalled(): boolean {
+		return this.status !== null && this.status.chosen !== null;
+	}
 
 	get busy(): boolean {
 		return this.download !== null || this.run !== null || this.suggesting !== null || this.helping;
@@ -47,12 +54,16 @@ export class Ai {
 		}
 	}
 
-	async fetchModel() {
-		if (!this.status || this.busy) return;
-		this.download = { done: this.status.downloaded, total: this.status.size };
+	async fetchModel({ id, name, downloaded, size }: ModelStatus) {
+		if (this.busy) return;
+		this.download = { id, done: downloaded, total: size };
 		try {
-			const finished = await api.download((progress) => (this.download = progress));
-			if (finished) toast.success('The AI model is ready');
+			const finished = await api.download(id, (progress) => (this.download = { id, ...progress }));
+			if (finished) {
+				// Whoever downloads a model wants to work with it.
+				await api.choose(id);
+				toast.success(`${name} is ready`);
+			}
 		} catch (error) {
 			toast.error(messageOf(error));
 		} finally {
@@ -62,9 +73,17 @@ export class Ai {
 		}
 	}
 
-	async removeModel() {
+	async chooseModel(id: string) {
+		await this.#change(api.choose(id));
+	}
+
+	async removeModel(id: string) {
+		await this.#change(api.remove(id));
+	}
+
+	async #change(change: Promise<void>) {
 		try {
-			await api.remove();
+			await change;
 		} catch (error) {
 			toast.error(messageOf(error));
 		}
@@ -140,7 +159,7 @@ export class Ai {
 	/** Offers to download the model if it is missing. */
 	#isReady(): boolean {
 		if (this.busy) toast.info('The AI model is busy with something else.');
-		else if (!this.status?.isInstalled) this.configuring = true;
+		else if (!this.isInstalled) this.configuring = true;
 		else return true;
 		return false;
 	}

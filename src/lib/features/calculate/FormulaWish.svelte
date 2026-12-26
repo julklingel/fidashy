@@ -77,7 +77,7 @@
 			The AI wrote this formula. It can make mistakes, so check the first rows below.
 		{:else if ai.busy}
 			The AI model is busy with something else.
-		{:else if ai.status?.isInstalled}
+		{:else if ai.isInstalled}
 			The AI model on this computer turns this into a formula, or changes the one below.
 		{:else}
 			The AI model turns this into a formula. It has to be downloaded once.

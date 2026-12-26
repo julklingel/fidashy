@@ -1,9 +1,12 @@
 //! Runs a language model on the user's computer. It picks from a list of options, or writes a text
 //! whose form is given. Nothing that it reads leaves the computer.
 //!
+//! There are several models to choose from (`catalog.rs`), and one of them does the work.
+//!
 //! The model lives in a process of its own: the app starts itself again as a helper. A crash of the
 //! model cannot take the app down, and its memory is free again as soon as the helper is gone.
 
+mod catalog;
 mod client;
 pub mod controller;
 mod download;
@@ -24,7 +27,7 @@ pub use protocol::{Example, Judge, Question, Writer};
 
 use crate::core::error::{AppError, AppResult};
 
-/// Where the model is, and what is being done with it. Cheap to clone.
+/// Where the models are, and what is being done with it. Cheap to clone.
 #[derive(Clone)]
 pub struct Ai {
     folder: PathBuf,

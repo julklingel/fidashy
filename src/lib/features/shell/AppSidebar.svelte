@@ -2,6 +2,7 @@
 	import MoonIcon from '@lucide/svelte/icons/moon';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import TagsIcon from '@lucide/svelte/icons/tags';
+	import SparklesIcon from '@lucide/svelte/icons/sparkles';
 	import SunIcon from '@lucide/svelte/icons/sun';
 	import { mode, toggleMode } from 'mode-watcher';
 	import { resolve } from '$app/paths';
@@ -9,16 +10,18 @@
 	import Logo from '#lib/components/Logo.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.ts';
+	import { useAi } from '#lib/features/ai/ai.svelte.ts';
 	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
 	import TableIcon from '#lib/features/catalog/TableIcon.svelte';
 	import { useCategories } from '#lib/features/categorize/categories.svelte.ts';
 	import DashboardNav from '#lib/features/dashboard/DashboardNav.svelte';
 	import { useImportSession } from '#lib/features/import/session.svelte.ts';
 	import StructureNav from '#lib/features/structure/StructureNav.svelte';
-	import { formatCompact } from '#lib/format.ts';
+	import { formatCompact, formatPercent } from '#lib/format.ts';
 	import SidebarSection from './SidebarSection.svelte';
 	import { SPLASH_TARGET } from './splash.ts';
 
+	const ai = useAi();
 	const catalog = useCatalog();
 	const categories = useCategories();
 	const session = useImportSession();
@@ -87,6 +90,14 @@
 		<DashboardNav />
 	</Sidebar.Content>
 	<Sidebar.Footer>
+		<Button variant="ghost" size="sm" class="justify-start" onclick={() => (ai.configuring = true)}>
+			<SparklesIcon data-icon="inline-start" /> AI models
+			{#if ai.download}
+				<span class="ml-auto text-muted-foreground tabular-nums">
+					{formatPercent(ai.download.done, ai.download.total)}
+				</span>
+			{/if}
+		</Button>
 		<Button variant="ghost" size="sm" class="justify-start" onclick={toggleMode}>
 			{#if mode.current === 'dark'}
 				<SunIcon data-icon="inline-start" /> Light theme
