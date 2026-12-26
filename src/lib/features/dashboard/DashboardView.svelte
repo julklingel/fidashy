@@ -15,6 +15,7 @@
 	import CardGrid from './CardGrid.svelte';
 	import ChartCard from './ChartCard.svelte';
 	import ChartDialog from './ChartDialog.svelte';
+	import DashboardChat from './DashboardChat.svelte';
 	import DashboardFilters from './DashboardFilters.svelte';
 	import DashboardMenu from './DashboardMenu.svelte';
 	import { Spotlight } from './spotlight.svelte.ts';
@@ -136,7 +137,9 @@
 					onrelease={() => spotlight.release(chart)}
 					onhover={(rows) => spotlight.aim(chart, rows)}
 					onleave={() => spotlight.leave()}
-				/>
+				>
+					{#snippet chat()}<DashboardChat {chart} {board} />{/snippet}
+				</ChartCard>
 			{/snippet}
 		</CardGrid>
 	{/if}

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
+	import type { Snippet } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
 	import { toast } from 'svelte-sonner';
 	import { goto } from '$app/navigation';
@@ -37,6 +38,8 @@
 		onselect: (rows: PointRows) => void;
 		/** The chart was clicked again. */
 		onrelease: () => void;
+		/** What the card has inside if it is a chat. */
+		chat: Snippet;
 	}
 
 	let {
@@ -52,7 +55,8 @@
 		onhover,
 		onleave,
 		onselect,
-		onrelease
+		onrelease,
+		chat
 	}: Props = $props();
 
 	const id = $props.id();
@@ -111,7 +115,10 @@
 				<DropdownMenu.Content align="end" class="w-44">
 					<DropdownMenu.Group>
 						<DropdownMenu.Item onSelect={onedit}>Edit…</DropdownMenu.Item>
-						<DropdownMenu.Item onSelect={openWindow}>Open in own window</DropdownMenu.Item>
+						<!-- Only the main window knows the AI and what was said before. -->
+						{#if chart.spec.kind !== 'chat'}
+							<DropdownMenu.Item onSelect={openWindow}>Open in own window</DropdownMenu.Item>
+						{/if}
 						<DropdownMenu.Item
 							disabled={!table}
 							onSelect={() =>
@@ -126,16 +133,20 @@
 		</Card.Action>
 	</Card.Header>
 	<Card.Content class="min-h-0 flex-1">
-		<LinkedChart
-			{chart}
-			{filters}
-			{focus}
-			{selected}
-			{visible}
-			{onhover}
-			{onleave}
-			{onselect}
-			{onrelease}
-		/>
+		{#if chart.spec.kind === 'chat'}
+			{@render chat()}
+		{:else}
+			<LinkedChart
+				{chart}
+				{filters}
+				{focus}
+				{selected}
+				{visible}
+				{onhover}
+				{onleave}
+				{onselect}
+				{onrelease}
+			/>
+		{/if}
 	</Card.Content>
 </Card.Root>

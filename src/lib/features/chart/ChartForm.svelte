@@ -7,6 +7,7 @@
 	import ChartPieIcon from '@lucide/svelte/icons/chart-pie';
 	import CircleGaugeIcon from '@lucide/svelte/icons/circle-gauge';
 	import Grid3x3Icon from '@lucide/svelte/icons/grid-3x3';
+	import MessageCircleQuestionMarkIcon from '@lucide/svelte/icons/message-circle-question-mark';
 	import Link2Icon from '@lucide/svelte/icons/link-2';
 	import Table2Icon from '@lucide/svelte/icons/table-2';
 	import type { Aggregate, ChartKind, ChartSpec, Filter, Grain } from '#lib/api/index.ts';
@@ -56,12 +57,16 @@
 		{ value: 'radial', label: 'Radial', icon: CircleGaugeIcon },
 		{ value: 'card', label: 'Card (KPI)', icon: BinaryIcon },
 		{ value: 'table', label: 'Table', icon: Table2Icon },
-		{ value: 'matrix', label: 'Matrix', icon: Grid3x3Icon }
+		{ value: 'matrix', label: 'Matrix', icon: Grid3x3Icon },
+		{ value: 'chat', label: 'AI chat', icon: MessageCircleQuestionMarkIcon }
 	] satisfies { value: ChartKind; label: string; icon: unknown }[];
 
 	const onAxes = { x: 'X axis', y: 'Y axis', each: 'with the same x value' };
 	/** What the two columns are called, and which rows are combined. */
-	const words: Record<Exclude<ChartKind, 'table'>, { x: string; y: string; each: string }> = {
+	const words: Record<
+		Exclude<ChartKind, 'table' | 'chat'>,
+		{ x: string; y: string; each: string }
+	> = {
 		bar: onAxes,
 		horizontalBar: { x: 'Bars', y: 'Length', each: 'of a bar' },
 		line: onAxes,
@@ -140,11 +145,17 @@
 			value={spec.table}
 			onchange={connect}
 		/>
+		{#if spec.kind === 'chat'}
+			<Field.Description>
+				Answers questions about all rows of the table, and can change the dates and filters of the
+				dashboard. The AI runs on this computer.
+			</Field.Description>
+		{/if}
 	</Field.Field>
 
 	{#if spec.kind === 'table'}
 		{#if table}<TableFields {table} {spec} onchange={change} />{/if}
-	{:else}
+	{:else if spec.kind !== 'chat'}
 		{const { x, y, each } = $derived(words[spec.kind])}
 		{#if spec.kind !== 'card'}
 			<Field.Field>
@@ -311,7 +322,7 @@
 		{/if}
 	{/if}
 
-	{#if dates.length > 0}
+	{#if dates.length > 0 && spec.kind !== 'chat'}
 		<Field.Field>
 			<Field.Title>Dates</Field.Title>
 			<PeriodSelect
@@ -335,7 +346,7 @@
 		</Field.Field>
 	{/if}
 
-	{#if table}
+	{#if table && spec.kind !== 'chat'}
 		<Field.Field>
 			<Field.Title>Filters</Field.Title>
 			<FilterBar {table} filters={otherFilters} onchange={filter} />

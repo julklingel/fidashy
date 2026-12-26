@@ -12,6 +12,7 @@
 	import { announceChanges, onReportedValues } from '#lib/features/catalog/changes.ts';
 	import { Categories, provideCategories } from '#lib/features/categorize/categories.svelte.ts';
 	import { ChartCache, provideChartCache } from '#lib/features/chart/chart-feed.svelte.ts';
+	import { Conversations, provideConversations } from '#lib/features/chat/conversation.svelte.ts';
 	import { Dashboards, provideDashboards } from '#lib/features/dashboard/dashboards.svelte.ts';
 	import { ImportSession, provideImportSession } from '#lib/features/import/session.svelte.ts';
 	import { Structures, provideStructures } from '#lib/features/structure/structures.svelte.ts';
@@ -28,6 +29,7 @@
 	const categories = provideCategories(new Categories());
 	const ai = provideAi(new Ai(() => catalog.valuesChanged()));
 	void ai.refresh();
+	provideConversations(new Conversations());
 	const session = provideImportSession(new ImportSession(catalog));
 	const structures = provideStructures(new Structures());
 	const loading = Promise.all([catalog.refresh(), structures.refresh()]);

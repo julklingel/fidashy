@@ -74,7 +74,7 @@ const looksLikeId = ({ name }: Column) => /(^|[^\p{L}])(id|nr|no|key)$|[a-z]Id$/
 export const isRound = (kind: ChartKind) => kind === 'pie' || kind === 'radial';
 
 /** Whether there is a point for each value of a column. */
-const hasPoints = (kind: ChartKind) => kind !== 'card' && kind !== 'table';
+const hasPoints = (kind: ChartKind) => kind !== 'card' && kind !== 'table' && kind !== 'chat';
 
 /** Whether rows are combined at once, so that a median is possible. */
 const hasMedian = (kind: ChartKind) => !hasPoints(kind) || kind === 'matrix';
@@ -149,9 +149,11 @@ export function changeKind(
 ): ChartSpec {
 	if (!table) return { ...spec, kind };
 	const suggestion = suggestSpec(table, kind);
-	const { filters } = spec;
-	// The rows of a table say nothing about what to combine.
-	if (spec.kind === 'table') return { ...suggestion, filters };
+	// A chat has no filters, because it can be asked about any row.
+	const filters = kind === 'chat' ? [] : spec.filters;
+	// The rows of a table say nothing about what to combine, and neither does a chat.
+	if (kind === 'chat' || spec.kind === 'chat' || spec.kind === 'table')
+		return { ...suggestion, filters };
 	const { columns, summaries, totals } = suggestion;
 	const x = kind === 'card' ? '' : spec.x || suggestion.x;
 	let { category } = spec;
@@ -183,8 +185,9 @@ export function normalizeSpec(spec: ChartSpec, table: ChartTable | undefined): C
 	const column = (name: string | null) => table?.columns.find((column) => column.name === name);
 	const grain = (name: string | null, grain: Grain | null) =>
 		grain && grainsOf(column(name)).includes(grain) ? grain : null;
-	const x = isTable ? '' : spec.x;
-	const y = isTable ? null : spec.y;
+	const isBare = isTable || kind === 'chat';
+	const x = isBare ? '' : spec.x;
+	const y = isBare ? null : spec.y;
 	const [fallback = 'sum', ...others] = aggregatesOf(kind);
 	const aggregate =
 		spec.aggregate !== 'count' && [fallback, ...others].includes(spec.aggregate)
@@ -252,6 +255,7 @@ export const describeValue = ({ aggregate, y }: ChartSpec) =>
 /** The title of a chart that got none from the user, like “Total price by shop and year”. */
 export function describeSpec(spec: ChartSpec): string {
 	if (spec.kind === 'table') return `Rows of ${spec.table}`;
+	if (spec.kind === 'chat') return `Questions about ${spec.table}`;
 	const value = describeValue(spec);
 	if (spec.kind === 'card') {
 		if (!spec.x || spec.across === null || spec.across === 'count') return value;

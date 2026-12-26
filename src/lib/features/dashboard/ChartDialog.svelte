@@ -1,11 +1,14 @@
 <script lang="ts">
+	import MessageCircleQuestionMarkIcon from '@lucide/svelte/icons/message-circle-question-mark';
 	import { messageOf, type ChartContent, type ChartSpec, type Filter } from '#lib/api/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
+	import * as Empty from '#lib/components/ui/empty/index.ts';
 	import * as Field from '#lib/components/ui/field/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
 	import ChartForm from '#lib/features/chart/ChartForm.svelte';
+	import { exampleQuestions } from '#lib/features/chat/describe.ts';
 	import ChartView from '#lib/features/chart/ChartView.svelte';
 	import {
 		describeSpec,
@@ -65,6 +68,10 @@
 	let saving = $state(false);
 
 	const dashboardFilters = $derived(limitsOf(spec));
+	const examples = $derived.by(() => {
+		const table = catalog.get(spec.table);
+		return table ? exampleQuestions(table) : [];
+	});
 	const isComplete = $derived(problems(spec, catalog.get(spec.table)).size === 0);
 
 	async function save(event: SubmitEvent) {
@@ -109,7 +116,18 @@
 				<div
 					class="relative h-80 min-w-0 rounded-lg bg-card ring-1 ring-foreground/10 *:absolute *:inset-3 sm:h-auto"
 				>
-					{#if isComplete}
+					{#if isComplete && spec.kind === 'chat'}
+						<Empty.Root>
+							<Empty.Header>
+								<Empty.Media variant="icon"><MessageCircleQuestionMarkIcon /></Empty.Media>
+								<Empty.Title>Questions about “{spec.table}”</Empty.Title>
+								<Empty.Description>For example:</Empty.Description>
+							</Empty.Header>
+							<Empty.Content>
+								{#each examples as question (question)}<p>“{question}”</p>{/each}
+							</Empty.Content>
+						</Empty.Root>
+					{:else if isComplete}
 						<div class="flex flex-col gap-2">
 							<div class="min-h-0 flex-1">
 								<ChartView spec={withFilters(spec, dashboardFilters)} />

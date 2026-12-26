@@ -26,9 +26,9 @@
 		<Dialog.Header>
 			<Dialog.Title>AI models</Dialog.Title>
 			<Dialog.Description>
-				A model suggests categories, sorts rows, writes formulas from your description, and finds
-				columns that belong together. It is downloaded once from huggingface.co and then runs on
-				this computer. Your data never leaves it.
+				A model answers questions on a dashboard, suggests categories, sorts rows, writes formulas
+				from your description, and finds columns that belong together. It is downloaded once from
+				huggingface.co and then runs on this computer. Your data never leaves it.
 			</Dialog.Description>
 		</Dialog.Header>
 		{#if ai.status}

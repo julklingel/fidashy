@@ -214,6 +214,11 @@ mod tests {
         assert!(payees.hidden > 3_000);
         assert!(payees.groups[0].value <= payees.groups[11].value);
 
+        let action = r#"{"do":"calculate","measure":"sum","of":"Amount","money":"both","when":null,"period":null,"per":"Store","order":"highest","filters":[]}"#;
+        let stores = values(reply(&state, "?", action).unwrap());
+        // All of them paid more than they received.
+        assert!(stores.groups[0].value.unwrap() < stores.groups[2].value.unwrap());
+
         let years = calculate("year of Booking date", "highest");
         assert_eq!(years.per.as_deref(), Some("Booking date"));
         let labels: Vec<_> = years.groups.iter().filter_map(|group| group.label.clone()).collect();

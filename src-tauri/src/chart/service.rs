@@ -22,6 +22,7 @@ pub fn data(state: &AppState, spec: &ChartSpec) -> AppResult<ChartData> {
         ChartKind::Card => return card::read(&connection, spec, &rows, &columns),
         ChartKind::Table => return totals::read(&connection, spec, &rows, &columns),
         ChartKind::Matrix => return matrix::read(&connection, spec, &rows, &columns),
+        ChartKind::Chat => return Err(AppError::invalid("A chat has no data of its own.")),
         _ => {}
     }
     let measure = Measure::of(spec, &columns)?;

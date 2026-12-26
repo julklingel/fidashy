@@ -52,7 +52,14 @@ impl Queries<'_> {
         }
         let grouping =
             per.and_then(|per| self.profile.groupings().into_iter().find(|(name, ..)| name == per));
+        // With payments in both directions, the highest one is the one furthest from zero.
+        let is_mixed = money == Money::Both
+            && of.and_then(|of| self.profile.column(of)).is_some_and(|column| column.is_signed);
         let value = match of {
+            Some(of) if is_mixed && matches!(measure, Aggregate::Max | Aggregate::Min) => {
+                let name = quote(of);
+                format!("CAST({}_by({name}, abs({name})) AS DOUBLE)", function(measure))
+            }
             Some(of) => {
                 let name = quote(of);
                 // Spending is told as a positive number.
@@ -76,10 +83,11 @@ impl Queries<'_> {
                     ),
                     None => (
                         format!("CAST({} AS VARCHAR)", quote(column)),
-                        match order {
-                            Order::Highest => "2 DESC NULLS LAST, 1".into(),
-                            Order::Lowest => "2 NULLS LAST, 1".into(),
-                        },
+                        format!(
+                            "{} {} NULLS LAST, 1",
+                            if is_mixed { format!("abs({value})") } else { "2".into() },
+                            if order == Order::Highest { "DESC" } else { "ASC" }
+                        ),
                     ),
                 };
                 let limit = if grain.is_some() { MAX_PERIODS } else { MAX_GROUPS };
