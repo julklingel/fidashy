@@ -15,19 +15,25 @@
 	import { ColumnActions } from './column-actions.svelte.ts';
 	import DeleteColumnDialog from './DeleteColumnDialog.svelte';
 	import { draggable } from './draggable.ts';
-	import { arrange, columnOffset, connection, extent } from './layout.ts';
+	import { arrange, columnOffset, connection, extent, type PlacedTable } from './layout.ts';
+	import { useStructures } from './structures.svelte.ts';
 	import TableCard from './TableCard.svelte';
 
 	interface Props {
-		tables: Table[];
-		/** Whether these are only some of the tables. They are shown side by side then and stay put. */
-		filtered: boolean;
+		structureId: string;
+		/** All tables of the structure. */
+		tables: PlacedTable[];
+		/** The ones to show. If these are not all, they are shown side by side and stay put. */
+		found: PlacedTable[];
 	}
 
-	let { tables, filtered }: Props = $props();
+	let { structureId, tables: all, found: tables }: Props = $props();
 
 	const catalog = useCatalog();
+	const structures = useStructures();
 	const actions = new ColumnActions(catalog);
+
+	const filtered = $derived(tables.length < all.length);
 
 	/** The calculated column whose formula is open. */
 	let formula = $state.raw<{ table: Table; column: TableColumn } | null>(null);
@@ -38,7 +44,7 @@
 	/** The table that is being moved. It is only saved once it has arrived. */
 	let moving = $state.raw<{ table: string; position: Position } | null>(null);
 
-	const shared = $derived(sharedColumns(catalog.tables));
+	const shared = $derived(sharedColumns(all));
 	const highlighted = $derived(
 		hovered && !moving ? relatedColumns(tables, hovered) : new Set<string>()
 	);
@@ -103,10 +109,18 @@
 	/** Saves all positions, so the tables that were not moved do not jump into the gap. */
 	async function drop() {
 		if (!moving) return;
-		const saving = catalog.savePositions(positions);
+		const saving = structures.savePositions(structureId, positions);
 		moving = null;
 		try {
 			await saving;
+		} catch (error) {
+			toast.error(messageOf(error));
+		}
+	}
+
+	async function remove(table: string) {
+		try {
+			await structures.removeTable(structureId, table);
 		} catch (error) {
 			toast.error(messageOf(error));
 		}
@@ -141,12 +155,14 @@
 			{#each tables as table (table.name)}
 				<TableCard
 					{table}
+					{structureId}
 					position={positions.get(table.name) ?? { x: 0, y: 0 }}
 					{shared}
 					{highlighted}
 					dragged={moving?.table === table.name}
 					drag={dragOf(table.name)}
 					onnudge={(dx, dy) => nudge(table.name, dx, dy)}
+					onremove={() => void remove(table.name)}
 					onhover={(column) => (hovered = column === null ? null : { table: table.name, column })}
 					onchangetype={(column, type) => actions.changeType(table, column, type)}
 					oneditformula={(column) => (formula = { table, column })}

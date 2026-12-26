@@ -36,14 +36,12 @@
 			skipped > 0
 				? `${count(total('rowsAdded'), 'row')} added, ${count(skipped, 'duplicate')} skipped`
 				: undefined;
-		const [table] = tables;
-		if (table && new Set(tables).size === 1) {
-			toast.success(`Saved to “${table}”`, { description });
-			await goto(`${resolve('/table')}?name=${encodeURIComponent(table)}`);
-		} else {
-			toast.success(`Saved to ${tables.length} tables`, { description });
-			await goto(resolve('/'));
-		}
+		const [table = '', ...others] = new Set(tables);
+		toast.success(
+			others.length === 0 ? `Saved to “${table}”` : `Saved to ${others.length + 1} tables`,
+			{ description }
+		);
+		await goto(`${resolve('/table')}?name=${encodeURIComponent(table)}`);
 	}
 </script>
 

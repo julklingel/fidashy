@@ -57,7 +57,8 @@ CREATE TABLE IF NOT EXISTS meta.column_layout (
     PRIMARY KEY (table_name, position)
 );
 
--- Where the user put a table in the structure view.
+-- Where tables were when there was only one structure. `core/structures.rs` reads it once, and
+-- `structures.tables` has the positions since then.
 CREATE TABLE IF NOT EXISTS meta.table_positions (
     table_name VARCHAR PRIMARY KEY,
     x DOUBLE NOT NULL,

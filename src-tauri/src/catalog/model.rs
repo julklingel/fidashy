@@ -14,22 +14,6 @@ pub struct Table {
     pub layout: Vec<ColumnPlace>,
     /// Where the columns come from, if this is a linked table.
     pub linked: Option<LinkedTable>,
-    /// Missing until the user has arranged the structure view.
-    pub position: Option<Position>,
-}
-
-/// Distance from the top left corner of the structure view, in pixels.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct Position {
-    pub x: f64,
-    pub y: f64,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct TablePosition {
-    pub table: String,
-    #[serde(flatten)]
-    pub position: Position,
 }
 
 #[derive(Debug, Serialize)]

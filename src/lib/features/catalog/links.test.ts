@@ -7,8 +7,7 @@ const table = (name: string, columns: string[], linked: LinkedTable | null = nul
 	rowCount: 0,
 	columns: columns.map((column) => ({ name: column, type: 'text' })),
 	layout: [],
-	linked,
-	position: null
+	linked
 });
 
 const north = table('north', ['item', 'cost', 'day']);

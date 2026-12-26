@@ -14,7 +14,15 @@
 	import { quoted } from '#lib/format.ts';
 	import { useCatalog } from './catalog.svelte.ts';
 
-	let { table }: { table: Table } = $props();
+	interface Props {
+		table: Table;
+		/** The structure that shows the table here. */
+		structureId?: string;
+		/** Takes the table out of that structure. */
+		onremove?: () => void;
+	}
+
+	let { table, structureId, onremove }: Props = $props();
 
 	const catalog = useCatalog();
 	const name = $derived(table.name);
@@ -22,6 +30,12 @@
 	const isOpen = $derived(
 		page.url.pathname.endsWith('/table') && page.url.searchParams.get('name') === name
 	);
+
+	const linkEditor = $derived.by(() => {
+		const query = new URLSearchParams({ table: name });
+		if (structureId) query.set('structure', structureId);
+		return `${resolve('/link')}?${query}`;
+	});
 
 	let renaming = $state(false);
 	let deleting = $state(false);
@@ -72,15 +86,14 @@
 	<DropdownMenu.Content align="end" class="w-auto">
 		<DropdownMenu.Group>
 			{#if table.linked}
-				<DropdownMenu.Item
-					onSelect={() => goto(`${resolve('/link')}?table=${encodeURIComponent(name)}`)}
-				>
-					Edit links…
-				</DropdownMenu.Item>
+				<DropdownMenu.Item onSelect={() => goto(linkEditor)}>Edit links…</DropdownMenu.Item>
 			{:else}
 				<DropdownMenu.Item onSelect={() => (cleaning = true)}>Remove duplicates…</DropdownMenu.Item>
 			{/if}
 			<DropdownMenu.Item onSelect={startRenaming}>Rename…</DropdownMenu.Item>
+			{#if onremove}
+				<DropdownMenu.Item onSelect={onremove}>Remove from structure</DropdownMenu.Item>
+			{/if}
 			<DropdownMenu.Item variant="destructive" onSelect={() => (deleting = true)}>
 				Delete…
 			</DropdownMenu.Item>

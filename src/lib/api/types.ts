@@ -22,8 +22,6 @@ export interface Table {
 	layout: ColumnPlace[];
 	/** Where the columns come from, if this is a linked table. */
 	linked: LinkedTable | null;
-	/** Missing until the user has arranged the structure view. */
-	position: Position | null;
 }
 
 export interface TableColumn extends Column {
@@ -36,13 +34,11 @@ export interface ColumnPlace {
 	hidden: boolean;
 }
 
-/** Distance from the top left corner of the structure view, in pixels. */
+/** Distance from the top left corner of a structure, in pixels. */
 export interface Position {
 	x: number;
 	y: number;
 }
-
-export type TablePosition = Position & { table: string };
 
 export interface NewTable {
 	datasetId: string;

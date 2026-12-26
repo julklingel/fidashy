@@ -19,8 +19,7 @@ const table = (name: string, columns: string[]): Table => ({
 	rowCount: 0,
 	columns: columns.map((column) => ({ name: column, type: 'text' })),
 	layout: [],
-	linked: null,
-	position: null
+	linked: null
 });
 
 const north = table('north', ['Item ID', 'cost']);

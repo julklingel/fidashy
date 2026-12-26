@@ -62,9 +62,9 @@ Each feature is a module with the same parts:
 | `merge`      | Suggests and runs a merge of several files                                                                   |
 | `enrich`     | Appends all or only new rows to a table, or matches rows on a key                                            |
 | `filter`     | Checks filters and finds values to choose from                                                               |
-| `catalog`    | Lists, creates, renames, deletes and positions tables                                                        |
+| `catalog`    | Lists, creates, renames and deletes tables                                                                   |
 | `clean`      | Finds and removes duplicate rows of a table                                                                  |
-| `structure`  | Deletes columns and changes their type                                                                       |
+| `structure`  | Stores structures and their tables. Deletes columns and changes their type                                   |
 | `calculate`  | Adds calculated columns and tries their formulas                                                             |
 | `link`       | Creates linked tables and changes their links                                                                |
 | `browse`     | Serves pages of rows, sorted and filtered                                                                    |
@@ -73,6 +73,19 @@ Each feature is a module with the same parts:
 | `categorize` | Lists of categories, and which rows are in them                                                              |
 
 Features may use `core`, but not each other.
+
+### Structures
+
+A structure shows some of the tables with the links between them. There can be several, and a table can
+be in any number of them, at its own place in each.
+
+- `structure/arrange.rs` stores them in the `structures` schema, which has only the names of the tables.
+  Renaming and deleting tables updates it in the same transaction (`core/structures.rs`).
+- New tables are in no structure until the user adds them. Only a linked table that was started from a
+  structure becomes part of it, and the form then offers the source tables of that structure.
+- Files from before there were several structures get one called `Main` with all of their tables.
+- `INTERNAL_TABLES` in `core/database.rs` has the tables that the app itself has created next to those of
+  the user. They are never listed.
 
 ### Linked tables
 

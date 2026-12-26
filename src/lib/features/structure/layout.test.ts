@@ -1,13 +1,13 @@
 import { expect, it } from 'vitest';
-import type { Position, Table } from '#lib/api/index.ts';
-import { arrange, card, cardHeight, connection } from './layout.ts';
+import type { Position } from '#lib/api/index.ts';
+import { arrange, card, cardHeight, connection, type PlacedTable } from './layout.ts';
 
 const table = (
 	name: string,
 	columns: number,
 	sources?: string[],
 	position: Position | null = null
-): Table => ({
+): PlacedTable => ({
 	name,
 	rowCount: 0,
 	columns: Array.from({ length: columns }, (_, i) => ({ name: `c${i}`, type: 'text' as const })),
@@ -16,7 +16,7 @@ const table = (
 	position
 });
 
-function overlaps(tables: Table[], positions: Map<string, Position>): boolean {
+function overlaps(tables: PlacedTable[], positions: Map<string, Position>): boolean {
 	const rects = tables.map((t) => ({ ...positions.get(t.name)!, height: cardHeight(t) }));
 	return rects.some((a, i) =>
 		rects

@@ -18,6 +18,7 @@ pub mod matching;
 pub mod periods;
 pub mod samples;
 pub mod staging;
+pub mod structures;
 
 use std::sync::Arc;
 

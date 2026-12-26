@@ -17,6 +17,7 @@
 
 	interface Props {
 		table: Table;
+		structureId: string;
 		position: Position;
 		/** Normalized names of columns that other tables have too. */
 		shared: Set<string>;
@@ -26,6 +27,8 @@
 		/** Makes the header a handle for moving the card. */
 		drag: Attachment<HTMLElement>;
 		onnudge: (dx: number, dy: number) => void;
+		/** Takes the table out of the structure. */
+		onremove: () => void;
 		onhover: (column: string | null) => void;
 		onchangetype: (column: string, type: ColumnType | null) => void;
 		oneditformula: (column: TableColumn) => void;
@@ -34,12 +37,14 @@
 
 	let {
 		table,
+		structureId,
 		position,
 		shared,
 		highlighted,
 		dragged,
 		drag,
 		onnudge,
+		onremove,
 		onhover,
 		onchangetype,
 		oneditformula,
@@ -115,7 +120,7 @@
 				{count(table.rowCount, 'row')}, {count(table.columns.length, 'column')}
 			</p>
 		</div>
-		<TableMenu {table} />
+		<TableMenu {table} {structureId} {onremove} />
 	</header>
 	<ContextMenu.Root>
 		<ContextMenu.Trigger>
@@ -148,7 +153,7 @@
 							{#if !table.linked && shared.has(normalize(column.name))}
 								<span
 									class="size-1.5 shrink-0 rounded-full bg-current text-primary"
-									title="Other tables have this column too"
+									title="Other tables in this structure have this column too"
 								></span>
 							{/if}
 							<span class="ml-auto shrink-0 text-xs text-muted-foreground">
