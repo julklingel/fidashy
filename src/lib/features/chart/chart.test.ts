@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { ChartData, ChartSpec, Filter } from '#lib/api/index.ts';
 import { formatLabel, formatValue, omissions } from './labels.ts';
-import { arrangeLike, pieLegend, toPlot } from './plot.ts';
+import { arrangeLike, pieLegend, ringLegend, toPlot } from './plot.ts';
+import { matrixRows, sorted } from './matrix.ts';
+import { moveItem, slide } from './reorder.ts';
 import {
+	changeKind,
 	describeSpec,
 	normalizeSpec,
 	problems,
@@ -27,7 +30,11 @@ const data = (changes: Partial<ChartData>): ChartData => ({
 	series: [{ type: 'value', value: null }],
 	points: [],
 	hiddenValues: 0,
-	negativeValues: 0,
+	seriesAxis: { type: 'names' },
+	detailAxis: { type: 'names' },
+	hiddenDetails: 0,
+	seriesEnds: [],
+	totals: null,
 	skippedRows: 0,
 	...changes
 });
@@ -72,6 +79,85 @@ describe('spec', () => {
 		expect(normalizeSpec({ ...spec, y: null }, orders).aggregate).toBe('count');
 	});
 
+	it('keeps what it can when the kind changes', () => {
+		const bars: ChartSpec = {
+			...suggestSpec(orders, 'bar'),
+			aggregate: 'average',
+			category: 'day'
+		};
+		const card = changeKind(bars, 'card', orders);
+		expect(card).toMatchObject({ x: '', y: 'price', aggregate: 'average', category: null });
+		// Medians only exist for all rows together.
+		const median = normalizeSpec({ ...card, aggregate: 'median' }, orders);
+		expect(median.aggregate).toBe('median');
+		expect(changeKind(median, 'radial', orders)).toMatchObject({ x: 'shop', aggregate: 'sum' });
+
+		const filters = [{ column: 'shop', operator: 'isEmpty' as const, values: [] }];
+		const table = changeKind({ ...bars, filters }, 'table', orders);
+		expect(table).toMatchObject({ x: '', y: null, category: null, summaries: ['sum'], filters });
+		expect(table.columns.filter(({ summarized }) => summarized).map(({ name }) => name)).toEqual([
+			'items',
+			'price'
+		]);
+		expect(changeKind(table, 'area', orders)).toEqual({ ...suggestSpec(orders, 'area'), filters });
+	});
+
+	it('gives cards periods and groups', () => {
+		const card = changeKind(suggestSpec(orders, 'bar'), 'card', orders);
+		expect(card).toMatchObject({ x: '', grain: null, across: null });
+		const monthly = normalizeSpec({ ...card, x: 'day' }, orders);
+		expect(monthly).toMatchObject({ x: 'day', grain: 'month', across: 'average' });
+		expect(describeSpec(monthly)).toBe('Average of total price per month');
+		const perShop = normalizeSpec({ ...monthly, x: 'shop', across: 'max' }, orders);
+		expect(describeSpec(perShop)).toBe('Highest of total price per shop');
+		expect(changeKind(monthly, 'bar', orders)).toMatchObject({ x: 'day', across: null });
+		expect([...problems({ ...card, x: 'gone' }, orders)]).toEqual(['x']);
+	});
+
+	it('suggests the rows and columns of a matrix', () => {
+		const matrix = suggestSpec(orders, 'matrix');
+		expect(matrix).toMatchObject({ x: 'shop', category: 'day', y: 'price', totals: true });
+		const byMonth: ChartSpec = { ...matrix, categoryGrain: 'month', aggregate: 'median' };
+		expect(normalizeSpec(byMonth, orders)).toEqual(byMonth);
+		// Bars would show every single day.
+		expect(changeKind(byMonth, 'bar', orders)).toMatchObject({
+			category: null,
+			categoryGrain: null,
+			aggregate: 'sum',
+			totals: false
+		});
+		const line = suggestSpec(orders, 'line');
+		expect(changeKind(line, 'matrix', orders)).toMatchObject({ x: 'day', category: 'shop' });
+	});
+
+	it('splits the rows of a matrix', () => {
+		const matrix = suggestSpec(orders, 'matrix');
+		const byYear = normalizeSpec({ ...matrix, x: 'day', detail: 'day', category: null }, orders);
+		expect(byYear).toMatchObject({ grain: 'year', detail: 'day', detailGrain: 'month' });
+		const change = (changes: Partial<ChartSpec>) =>
+			normalizeSpec({ ...byYear, ...changes }, orders);
+		expect(change({ detailGrain: 'quarter' }).detailGrain).toBe('quarter');
+		expect(change({ grain: 'month' })).toMatchObject({ grain: 'month', detailGrain: 'day' });
+		// A year does not fit into a quarter, and no day can be split.
+		expect(change({ grain: 'quarter', detailGrain: 'year' }).detailGrain).toBe('month');
+		expect(change({ grain: 'day' })).toMatchObject({ grain: 'year', detailGrain: 'month' });
+		expect(describeSpec(byYear)).toBe('Total price by day');
+		// The same names again would split nothing.
+		expect(normalizeSpec({ ...matrix, detail: 'shop' }, orders).detail).toBeNull();
+		const parts = normalizeSpec({ ...matrix, detail: 'items' }, orders);
+		expect(describeSpec(parts)).toBe('Total price by shop, items and day');
+		expect(changeKind(parts, 'bar', orders).detail).toBeNull();
+	});
+
+	it('finds columns of a table that are gone', () => {
+		const table = suggestSpec(orders, 'table');
+		const less = { ...orders, columns: orders.columns.slice(0, 4) };
+		expect(problems(table, orders).size).toBe(0);
+		expect([...problems(table, less)]).toEqual(['columns']);
+		expect(problems(normalizeSpec(table, less), less).size).toBe(0);
+		expect([...problems({ ...table, columns: [] }, orders)]).toEqual(['columns']);
+	});
+
 	it('finds columns that are gone', () => {
 		const spec = { ...suggestSpec(orders, 'bar'), category: 'day' };
 		expect(problems(spec, orders).size).toBe(0);
@@ -86,6 +172,8 @@ describe('spec', () => {
 		const spec = suggestSpec(orders, 'bar');
 		expect(describeSpec({ ...spec, category: 'day' })).toBe('Total price by shop and day');
 		expect(describeSpec({ ...spec, y: null, aggregate: 'count' })).toBe('Number of rows by shop');
+		expect(describeSpec(suggestSpec(orders, 'card'))).toBe('Total price');
+		expect(describeSpec(suggestSpec(orders, 'table'))).toBe('Rows of orders');
 	});
 });
 
@@ -180,4 +268,56 @@ it('shades the slices of a pie and gives their shares', () => {
 		'var(--chart-other)'
 	]);
 	expect(pieLegend(plot).map(({ detail }) => detail)).toEqual(['60%', '30%', '10%', '< 1%']);
+});
+
+it('sizes slices below zero by their amount', () => {
+	const pie = data({ points: [point('a', -600), point('b', 400)] });
+	const plot = toPlot(pie, 'Total price');
+	expect(plot.rows.map(({ size }) => size)).toEqual([600, 400]);
+	expect(plot.rows[0]?.color).toContain('--chart-loss-first');
+	expect(plot.rows[1]?.color).toContain('--chart-slice-first');
+	expect(pieLegend(plot).map(({ detail }) => detail)).toEqual(['-600 · 60%', '400 · 40%']);
+	expect(omissions(suggestSpec(orders, 'pie'), pie)).toBe('Red slices are below zero.');
+});
+
+it('sorts a matrix by any column', () => {
+	const matrix = data({
+		points: [point('a', 1, null), point('b', 3, 5), point('c', 2, 4)],
+		totals: { points: [1, 8, 6], details: [], series: [6, 9], all: 15 }
+	});
+	const rows = (sort: Parameters<typeof sorted>[2]) =>
+		sorted(matrix.points, matrix.totals?.points, sort);
+	expect(rows(null)).toEqual([0, 1, 2]);
+	expect(rows({ by: 'name', descending: true })).toEqual([2, 1, 0]);
+	expect(rows({ by: 0, descending: true })).toEqual([1, 2, 0]);
+	expect(rows({ by: 1, descending: false })).toEqual([2, 1, 0]);
+	expect(rows({ by: 'total', descending: false })).toEqual([0, 2, 1]);
+});
+
+it('puts open rows below their group', () => {
+	const matrix = data({
+		points: [
+			{ ...point('Food', 5), details: [point('Bread', 1), point('Fish', 4)] },
+			{ ...point('Rent', 9), details: [point(null, 9)] }
+		]
+	});
+	const rows = (sort: Parameters<typeof sorted>[2], ...open: (string | null)[]) =>
+		matrixRows(matrix, sort, (x) => x.type === 'value' && open.includes(x.value)).map(
+			({ point, detail }) => `${point}/${detail ?? '-'}`
+		);
+	expect(rows(null)).toEqual(['0/-', '1/-']);
+	expect(rows(null, 'Food')).toEqual(['0/-', '0/0', '0/1', '1/-']);
+	expect(rows({ by: 0, descending: true }, 'Food')).toEqual(['1/-', '0/-', '0/1', '0/0']);
+});
+
+it('moves an item and makes way for it', () => {
+	expect(moveItem(['a', 'b', 'c', 'd'], 0, 2)).toEqual(['b', 'c', 'a', 'd']);
+	expect(moveItem(['a', 'b', 'c', 'd'], 3, 1)).toEqual(['a', 'd', 'b', 'c']);
+	expect([0, 1, 2, 3].map((index) => slide(index, { from: 0, to: 2 }))).toEqual([0, -1, -1, 0]);
+	expect([0, 1, 2, 3].map((index) => slide(index, { from: 3, to: 1 }))).toEqual([0, 1, 1, 0]);
+});
+
+it('gives the values of rings', () => {
+	const plot = toPlot(data({ points: [point('a', 1200.5), point('b', 0)] }), 'Total price');
+	expect(ringLegend(plot).map(({ detail }) => detail)).toEqual(['1,200.5', '0']);
 });

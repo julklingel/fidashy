@@ -59,12 +59,12 @@
 
 <PageHeader
 	title={dashboard.name}
-	detail={board.charts.length > 0 ? count(board.charts.length, 'chart') : undefined}
+	detail={board.charts.length > 0 ? count(board.charts.length, 'element') : undefined}
 >
 	{#snippet actions()}
 		{#if board.charts.length > 0}
 			<Button size="sm" disabled={!hasTables} onclick={() => (editing = 'new')}>
-				<PlusIcon data-icon="inline-start" /> Add chart
+				<PlusIcon data-icon="inline-start" /> Add element
 			</Button>
 		{/if}
 		<DashboardMenu {dashboard}>
@@ -77,7 +77,7 @@
 	{/snippet}
 </PageHeader>
 
-<DashboardFilters {board} />
+<DashboardFilters {board} {attempt} />
 
 <div class="min-h-0 flex-1 overflow-y-auto p-4" bind:this={scroller}>
 	{#if board.error}
@@ -89,18 +89,18 @@
 		<Empty.Root class="h-full">
 			<Empty.Header>
 				<Empty.Media variant="icon"><ChartColumnIcon /></Empty.Media>
-				<Empty.Title>No charts yet</Empty.Title>
+				<Empty.Title>Nothing here yet</Empty.Title>
 				<Empty.Description>
 					{#if hasTables}
-						Add a chart and connect it to one of your tables.
+						Add a chart, a card or a table and connect it to your data.
 					{:else}
-						Charts show the data of your tables. Import a CSV file first.
+						Dashboards show the data of your tables. Import a CSV file first.
 					{/if}
 				</Empty.Description>
 			</Empty.Header>
 			<Empty.Content>
 				{#if hasTables}
-					<Button onclick={() => (editing = 'new')}>Add chart</Button>
+					<Button onclick={() => (editing = 'new')}>Add element</Button>
 				{:else}
 					<Button href={resolve('/import')}>Import CSV</Button>
 				{/if}
@@ -115,7 +115,7 @@
 			{#snippet card(chart, drag, onmovekey)}
 				<ChartCard
 					{chart}
-					filters={board.filtersOf(chart.spec.table)}
+					filters={board.limitsOf(chart.spec, catalog.get(chart.spec.table))}
 					focus={spotlight.on(chart)}
 					selected={spotlight.selected(chart)}
 					{drag}
@@ -135,7 +135,7 @@
 {#if editing}
 	<ChartDialog
 		content={editing === 'new' ? undefined : editing}
-		filtersOf={(table) => board.filtersOf(table)}
+		limitsOf={(spec) => board.limitsOf(spec, catalog.get(spec.table))}
 		onsave={save}
 		onclose={() => (editing = null)}
 	/>

@@ -15,6 +15,7 @@ pub mod grammar;
 pub mod layout;
 pub mod linked;
 pub mod matching;
+pub mod periods;
 pub mod samples;
 pub mod staging;
 

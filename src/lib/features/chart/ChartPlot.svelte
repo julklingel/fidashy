@@ -4,13 +4,16 @@
 	import type { ChartData, ChartSpec } from '#lib/api/index.ts';
 	import * as Chart from '#lib/components/ui/chart/index.ts';
 	import { cn } from '#lib/utils.ts';
+	import AreaPlot from './AreaPlot.svelte';
 	import BarPlot from './BarPlot.svelte';
 	import { describePoint, pointRows, type PointRef, type PointRows } from './drill.ts';
 	import LinePlot from './LinePlot.svelte';
+	import MatrixTable from './MatrixTable.svelte';
 	import PiePlot from './PiePlot.svelte';
-	import { arrangeLike, pieLegend, toPlot } from './plot.ts';
+	import { arrangeLike, pieLegend, ringLegend, toPlot } from './plot.ts';
 	import PlotLegend from './PlotLegend.svelte';
 	import PointMenu from './PointMenu.svelte';
+	import RadialPlot from './RadialPlot.svelte';
 	import { describeSpec, describeValue, isAdditive, withFilters } from './spec.ts';
 
 	interface Props {
@@ -34,14 +37,16 @@
 
 	const data = $derived(arrangeLike(unordered, base));
 	const plot = $derived(toPlot(data, describeValue(spec), base));
-	const isPie = $derived(spec.kind === 'pie');
 	const config = $derived(
 		Object.fromEntries(plot.series.map(({ key, label, color }) => [key, { label, color }]))
 	);
 
 	function locate(event: MouseEvent): PointRef | null {
 		const point = drawing?.pointAt(event) ?? null;
-		return point && spec.category === null ? { ...point, series: null } : point;
+		if (!point) return null;
+		const series = spec.category === null ? null : point.series;
+		// The sum of everything limits nothing.
+		return point.point === null && series === null ? null : { ...point, series };
 	}
 
 	function locateForMenu(event: MouseEvent): PointRef | null {
@@ -52,12 +57,19 @@
 	}
 
 	function hover(point: PointRef | null) {
-		if (point?.point === hovered?.point && point?.series === hovered?.series) return;
+		if (
+			point?.point === hovered?.point &&
+			point?.series === hovered?.series &&
+			point?.detail === hovered?.detail
+		)
+			return;
 		hovered = point;
 		onhover?.(point && pointRows(spec, data, point));
 	}
 
 	function pick(event: MouseEvent) {
+		// Buttons in a matrix sort and open it.
+		if ((event.target as Element).closest('button')) return;
 		const point = locate(event);
 		if (point) onpick?.(pointRows(spec, data, point));
 	}
@@ -80,7 +92,7 @@
 	{#if ondrill}
 		<PointMenu
 			locate={locateForMenu}
-			describe={(point) => describePoint(data, point)}
+			describe={(point) => describePoint(spec, data, point)}
 			onpick={drill}
 		>
 			{@render drawn()}
@@ -88,26 +100,48 @@
 	{:else}
 		<div class="min-h-0 w-full flex-1">{@render drawn()}</div>
 	{/if}
-	{#if isPie}
+	{#if spec.kind === 'pie'}
 		<PlotLegend items={pieLegend(plot)} />
-	{:else if spec.category !== null}
+	{:else if spec.kind === 'radial'}
+		<PlotLegend items={ringLegend(plot)} />
+	{:else if spec.category !== null && spec.kind !== 'matrix'}
 		<PlotLegend items={plot.series} />
 	{/if}
 </div>
 
 {#snippet drawn()}
-	<Chart.Container
-		{config}
-		class="aspect-auto size-full"
-		role="img"
-		aria-label={describeSpec(spec)}
-	>
-		{#if isPie}
-			<PiePlot bind:this={drawing} bind:chart {plot} />
-		{:else if spec.kind === 'line'}
-			<LinePlot bind:this={drawing} bind:chart {plot} axis={data.axis} />
-		{:else}
-			<BarPlot bind:this={drawing} bind:chart {plot} stacked={isAdditive(spec)} />
-		{/if}
-	</Chart.Container>
+	{#if spec.kind === 'matrix'}
+		<MatrixTable bind:this={drawing} {spec} {data} />
+	{:else}
+		<Chart.Container
+			{config}
+			class="aspect-auto size-full"
+			role="img"
+			aria-label={describeSpec(spec)}
+		>
+			{#if spec.kind === 'pie'}
+				<PiePlot bind:this={drawing} bind:chart {plot} />
+			{:else if spec.kind === 'radial'}
+				<RadialPlot bind:this={drawing} bind:chart {plot} />
+			{:else if spec.kind === 'line'}
+				<LinePlot bind:this={drawing} bind:chart {plot} axis={data.axis} />
+			{:else if spec.kind === 'area'}
+				<AreaPlot
+					bind:this={drawing}
+					bind:chart
+					{plot}
+					axis={data.axis}
+					stacked={isAdditive(spec)}
+				/>
+			{:else}
+				<BarPlot
+					bind:this={drawing}
+					bind:chart
+					{plot}
+					stacked={isAdditive(spec)}
+					horizontal={spec.kind === 'horizontalBar'}
+				/>
+			{/if}
+		</Chart.Container>
+	{/if}
 {/snippet}

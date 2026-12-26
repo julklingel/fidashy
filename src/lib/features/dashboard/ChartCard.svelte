@@ -82,6 +82,8 @@
 
 	/** Decides about a click before the chart gets it. */
 	function click(event: MouseEvent) {
+		// Buttons inside, such as those that sort a table, do their own thing.
+		if ((event.target as Element).closest('button')) return;
 		// Some systems also report a click at the end of a right click.
 		if (pressed && !selected) return;
 		event.stopPropagation();

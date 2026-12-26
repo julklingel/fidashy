@@ -5,6 +5,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use super::columns::ColumnType;
 use super::database::{TableColumn, find_column, literal, quote};
 use super::error::{AppError, AppResult};
+use super::periods::Period;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -38,6 +39,8 @@ pub enum Operator {
     GreaterThan,
     LessThan,
     AtLeast,
+    /// In a period, which `core/periods.rs` reads.
+    During,
     IsEmpty,
     IsNotEmpty,
 }
@@ -77,6 +80,9 @@ fn single(column: &TableColumn, filter: &Filter) -> AppResult<String> {
 
 fn with_value(column: &TableColumn, operator: Operator, value: &str) -> AppResult<String> {
     let name = quote(&column.name);
+    if operator == Operator::During {
+        return during(column, value.trim());
+    }
     let sign = match operator {
         Operator::Contains => {
             let value = literal(value);
@@ -88,8 +94,8 @@ fn with_value(column: &TableColumn, operator: Operator, value: &str) -> AppResul
         Operator::GreaterThan => ">",
         Operator::LessThan => "<",
         Operator::AtLeast => ">=",
-        Operator::IsEmpty | Operator::IsNotEmpty => {
-            return Err(AppError::Internal("This condition has no value.".into()));
+        Operator::During | Operator::IsEmpty | Operator::IsNotEmpty => {
+            return Err(AppError::Internal("This condition has no single value.".into()));
         }
     };
     let value = match column.kind {
@@ -106,6 +112,17 @@ fn with_value(column: &TableColumn, operator: Operator, value: &str) -> AppResul
         kind => kind.to_sql(),
     };
     Ok(format!("{name} {sign} CAST({} AS {sql_type})", literal(value)))
+}
+
+fn during(column: &TableColumn, period: &str) -> AppResult<String> {
+    if !matches!(column.kind, ColumnType::Date | ColumnType::Timestamp) {
+        return Err(AppError::invalid(format!("“{}” has no dates.", column.name)));
+    }
+    let Some(Period { start, end }) = Period::read(period) else {
+        return Err(AppError::invalid(format!("Choose a period for “{}”.", column.name)));
+    };
+    let name = quote(&column.name);
+    Ok(format!("({name} >= DATE '{start}' AND {name} < DATE '{end}')"))
 }
 
 /// Joins several `Equals` on the same column. They were alternatives before a filter could have

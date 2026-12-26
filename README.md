@@ -125,6 +125,19 @@ a row.
 - Tables, charts and dashboards share their filters: `core/filters.rs` turns them into SQL, and
   `features/filter` has the form. For columns with up to 50 values, `filter` finds the values to choose
   from.
+- Cards, tables and matrices are charts as well, so filters, focus and storage work the same for them.
+  `chart/card.rs` finds the number of a card, which can also combine a number per month or per shop.
+  `chart/totals.rs` has the rows at the end of a table, and the other rows come from `browse`, page by
+  page. `chart/matrix.rs` reads the cells and totals of a matrix,
+  and the rows inside its rows (`ChartSpec.detail`), at most 5,000 of them. Only these three can have a median:
+  other charts combine groups again for “Other”, and a median of medians would be wrong.
+- Periods such as `2025-Q1` or `lastMonth` are filters like all others (`core/periods.rs`), and relative
+  ones follow today's date. The date slice of a dashboard becomes such a filter for each chart
+  (`Board.limitsOf`). It uses the first column with dates unless the user chose another one. A chart
+  with a period of its own keeps that instead.
+- Pies and rings also show values below zero, sized by their amount and in red.
+- `ChartKind` lists everything that a dashboard can show. A new kind needs its limits in `chart/axis.rs`, its
+  rules in `features/chart/spec.ts`, and a component that `ChartPlot` or `ChartView` draws.
 - The filters of a dashboard belong to one table each. The interface adds them to the `ChartSpec` of
   every chart with that table (`withFilters`), so the backend treats them like those of the chart.
 - Charts load when they scroll into view. `ChartCache` keeps their data until the catalog is refreshed,
@@ -138,6 +151,7 @@ a row.
   point to the other charts of the same table. `ChartView` reads those rows with a second `ChartFeed`,
   so the whole chart is still there afterwards. A feed reads one chart at a time and skips requests
   that are out of date. `arrangeLike` keeps names and colors in place.
+  In a matrix, headers and sums work like points.
 - A click keeps the point selected. `Spotlight` has the selections in the order of the clicks, and each
   one narrows the rows of those before it. They are not stored in the database.
 - `features/chart` draws a chart and has its form. `features/dashboard` only arranges cards, and

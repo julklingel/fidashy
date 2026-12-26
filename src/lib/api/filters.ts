@@ -9,8 +9,16 @@ export type FilterOperator =
 	| 'greaterThan'
 	| 'lessThan'
 	| 'atLeast'
+	/** In a period, see `Period`. */
+	| 'during'
 	| 'isEmpty'
 	| 'isNotEmpty';
+
+/**
+ * A period as `core/periods.rs` reads it: `2025`, `2025-Q1`, `2025-03`, the days from
+ * `2025-01-15/2025-06-30`, or a relative one such as `lastMonth`.
+ */
+export type Period = string;
 
 export interface Filter {
 	column: string;

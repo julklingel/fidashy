@@ -11,6 +11,7 @@
 		orList,
 		type FilterTable
 	} from './operators.ts';
+	import PeriodPicker from './PeriodPicker.svelte';
 
 	interface Props {
 		table: FilterTable;
@@ -69,6 +70,12 @@
 		chosenOperator = undefined;
 	}
 
+	function chooseOperator(next: string) {
+		// A period is no value for the others, and the other way round.
+		if ((operator === 'during') !== (next === 'during')) values = [];
+		chosenOperator = next as FilterOperator;
+	}
+
 	function valuesToApply(): string[] {
 		if (!needsValue(operator)) return [];
 		if (choices) return values;
@@ -85,10 +92,7 @@
 <form class="grid gap-2" onsubmit={submit}>
 	<ColumnSelect columns={table.columns} value={columnName} label="Column" onchange={chooseColumn} />
 	{#if column}
-		<Select.Root
-			type="single"
-			bind:value={() => operator, (next) => (chosenOperator = next as FilterOperator)}
-		>
+		<Select.Root type="single" bind:value={() => operator, chooseOperator}>
 			<Select.Trigger class="w-full" aria-label="Condition">
 				{operatorLabel(operator, column.type)}
 			</Select.Trigger>
@@ -100,7 +104,9 @@
 				</Select.Group>
 			</Select.Content>
 		</Select.Root>
-		{#if choices}
+		{#if operator === 'during'}
+			<PeriodPicker value={values[0] ?? null} onchange={(period) => (values = [period])} />
+		{:else if choices}
 			<Select.Root type="multiple" bind:value={() => values, (next) => (values = next)}>
 				<Select.Trigger class="w-full min-w-0" aria-label="Values">
 					{#if values.length > 0}

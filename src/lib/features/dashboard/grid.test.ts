@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChartPlace } from '#lib/api/index.ts';
-import { changed, freePlace, move, nudge, remove, resize } from './grid.ts';
+import { changed, freePlace, move, nudge, remove, resize, sizesOf } from './grid.ts';
 
 const card = (id: string, x: number, y: number, width = 6, height = 6): ChartPlace => ({
 	id,
@@ -9,6 +9,8 @@ const card = (id: string, x: number, y: number, width = 6, height = 6): ChartPla
 
 /** `a` and `b` side by side, `wide` below both of them. */
 const cards = [card('a', 0, 0), card('b', 6, 0), card('wide', 0, 6, 12, 4)];
+
+const { min, start } = sizesOf('bar');
 
 const at = (cards: ChartPlace[], id: string) => {
 	const place = cards.find((card) => card.id === id)!.place;
@@ -57,17 +59,19 @@ describe('move', () => {
 		for (const { id } of many) {
 			for (let x = 0; x < 12; x += 1) {
 				for (let y = 0; y < 22; y += 1) expectNoOverlap(move(many, id, x, y));
-				expectNoOverlap(resize(many, id, x + 1, 9));
+				expectNoOverlap(resize(many, id, { width: x + 1, height: 9 }, min));
 			}
 		}
 	});
 });
 
 it('resizes within the grid', () => {
-	const resized = resize(cards, 'b', 99, 8);
+	const resized = resize(cards, 'b', { width: 99, height: 8 }, min);
 	expect(resized.find(({ id }) => id === 'b')!.place).toEqual({ x: 6, y: 0, width: 6, height: 8 });
 	expect(at(resized, 'wide')).toEqual([0, 8]);
-	const small = resize(cards, 'a', 0, 0).find(({ id }) => id === 'a')!.place;
+	const small = resize(cards, 'a', { width: 0, height: 0 }, min).find(
+		({ id }) => id === 'a'
+	)!.place;
 	expect([small.width, small.height]).toEqual([3, 4]);
 });
 
@@ -84,7 +88,10 @@ it('closes the gap of a removed card', () => {
 });
 
 it('finds room for a new card', () => {
-	expect(freePlace([])).toMatchObject({ x: 0, y: 0 });
-	expect(freePlace([card('a', 0, 0)])).toMatchObject({ x: 6, y: 0 });
-	expect(freePlace(cards)).toMatchObject({ x: 0, y: 10 });
+	expect(freePlace([], start)).toMatchObject({ x: 0, y: 0 });
+	expect(freePlace([card('a', 0, 0)], start)).toMatchObject({ x: 6, y: 0 });
+	expect(freePlace(cards, start)).toMatchObject({ x: 0, y: 10 });
+	// A card fits next to two others.
+	const small = [card('a', 0, 0, 3, 3), card('b', 3, 0, 3, 3)];
+	expect(freePlace(small, sizesOf('card').start)).toEqual({ x: 6, y: 0, width: 3, height: 3 });
 });

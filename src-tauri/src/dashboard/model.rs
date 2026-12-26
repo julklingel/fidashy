@@ -28,6 +28,24 @@ pub struct TableFilters {
     pub filters: Vec<Filter>,
 }
 
+/// Limits all charts of a dashboard to the same dates.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DateSlice {
+    /// All dates if missing.
+    pub period: Option<String>,
+    /// Which dates count, for tables where it is not the first column with dates.
+    pub columns: Vec<DateColumn>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DateColumn {
+    pub table: String,
+    /// Empty if the slice does not apply to the table.
+    pub column: String,
+}
+
 /// The part of a chart that the user edits in the form.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

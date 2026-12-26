@@ -10,7 +10,14 @@ const spec = (table: string): ChartSpec => ({
 	aggregate: 'count',
 	y: null,
 	category: null,
-	filters: []
+	detail: null,
+	detailGrain: null,
+	categoryGrain: null,
+	across: null,
+	totals: false,
+	filters: [],
+	columns: [],
+	summaries: []
 });
 
 const result = (rows: number): ChartData => ({
@@ -18,7 +25,11 @@ const result = (rows: number): ChartData => ({
 	series: [{ type: 'value', value: null }],
 	points: [{ x: { type: 'value', value: 'Rome' }, end: null, values: [rows] }],
 	hiddenValues: 0,
-	negativeValues: 0,
+	seriesAxis: { type: 'names' },
+	detailAxis: { type: 'names' },
+	hiddenDetails: 0,
+	seriesEnds: [],
+	totals: null,
 	skippedRows: 0
 });
 

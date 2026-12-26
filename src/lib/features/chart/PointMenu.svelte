@@ -16,10 +16,14 @@
 
 	let target = $state.raw<PointRef | null>(null);
 
-	/** The part that was clicked, then all categories together. */
+	/** The part that was clicked, then all categories together, then the whole group of a row. */
 	const choices = $derived.by(() => {
 		if (!target) return [];
-		return target.series === null ? [target] : [target, { ...target, series: null }];
+		const choices = [target];
+		if (target.point === null) return choices;
+		if (target.series !== null) choices.push({ ...target, series: null });
+		if (target.detail != null) choices.push({ point: target.point, series: null });
+		return choices;
 	});
 
 	function aim(event: MouseEvent) {
@@ -37,7 +41,7 @@
 		<ContextMenu.Trigger class="block size-full">{@render children()}</ContextMenu.Trigger>
 		<ContextMenu.Content class="max-w-80">
 			<ContextMenu.Group>
-				{#each choices as choice (choice.series)}
+				{#each choices as choice (choice)}
 					<ContextMenu.Item onSelect={() => onpick(choice)}>
 						<span class="truncate">Show rows of “{describe(choice)}”</span>
 					</ContextMenu.Item>
