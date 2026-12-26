@@ -99,3 +99,40 @@ it('keeps what was clicked, and narrows it with the next click', () => {
 	expect(spotlight.selected(second)).toBeNull();
 	expect(spotlight.on(otherSibling)?.name).toBe('Bern');
 });
+
+it('shows the same in several windows', () => {
+	const windows: Spotlight[] = [];
+	const open = () => {
+		const spotlight: Spotlight = new Spotlight((state) => {
+			for (const other of windows) if (other !== spotlight) other.follow(state);
+		});
+		windows.push(spotlight);
+		return spotlight;
+	};
+	const [here, there] = [open(), open()];
+	const [first, second, third] = [chart('1', 'orders'), chart('2', 'orders'), chart('3', 'orders')];
+
+	here.aim(first, rows('Rome'));
+	vi.runAllTimers();
+	expect(there.on(second)?.name).toBe('Rome');
+	// The same chart can be in both windows, and is the source in both.
+	expect(there.on(first)).toBeNull();
+	here.leave();
+	expect(there.on(second)).toBeNull();
+
+	here.keep(first, rows('Rome'));
+	there.keep(second, rows('EUR'));
+	expect(here.on(third)?.name).toBe('Rome, EUR');
+	expect(there.selected(first)?.name).toBe('Rome');
+	there.release(first);
+	expect([here, there].map((spotlight) => spotlight.on(third))).toEqual([null, null]);
+});
+
+it('only reports what has changed', () => {
+	const onchange = vi.fn();
+	const spotlight = new Spotlight(onchange);
+	spotlight.leave();
+	spotlight.release(chart('1', 'orders'));
+	spotlight.follow({ kept: [], preview: null });
+	expect(onchange).not.toHaveBeenCalled();
+});

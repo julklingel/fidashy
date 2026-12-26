@@ -49,6 +49,7 @@
 	{/if}
 </header>
 <TableRows
+	place="rows"
 	{table}
 	{view}
 	editable={categories.resultColumns(table)}

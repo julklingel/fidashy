@@ -136,7 +136,7 @@ pub fn run() {
         .expect("error while running tauri application");
 }
 
-/// Other windows only show rows, so they close together with the main window.
+/// Other windows only show rows and charts, so they close together with the main window.
 fn window_closed(window: &tauri::Window) {
     let app = window.app_handle();
     if window.label() == MAIN_WINDOW {

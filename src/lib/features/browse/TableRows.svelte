@@ -5,18 +5,21 @@
 		messageOf,
 		type ColumnPlace,
 		type Filter,
+		type LayoutPlace,
 		type Sort,
 		type Table,
 		type TableColumn
 	} from '#lib/api/index.ts';
 	import * as Alert from '#lib/components/ui/alert/index.ts';
 	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
+	import ColumnsMenu from '#lib/features/catalog/ColumnsMenu.svelte';
 	import FilterBar from '#lib/features/filter/FilterBar.svelte';
 	import {
 		moveColumn,
 		placesOf,
 		setHidden,
 		shownColumns,
+		showOnly,
 		type Direction
 	} from './column-layout.ts';
 	import DataGrid from './DataGrid.svelte';
@@ -31,8 +34,8 @@
 		/** Passed on to the grid. */
 		editable?: ReadonlySet<string>;
 		onedit?: (index: number, cell: HTMLElement) => void;
-		/** Lets the user move and hide columns. */
-		arrangeable?: boolean;
+		/** Which arrangement of the columns the user sees and changes. */
+		place?: LayoutPlace;
 		/** More items for the menu of a column, or `null` for a click next to the columns. */
 		columnActions?: Snippet<[TableColumn | null]>;
 		/** More buttons next to the filters. */
@@ -47,15 +50,16 @@
 		view,
 		editable,
 		onedit,
-		arrangeable = false,
+		place = 'table',
 		columnActions,
 		tools,
 		revealed = null
 	}: Props = $props();
 
 	const catalog = useCatalog();
-	const places = $derived(placesOf(table.columns, catalog.layoutOf(table)));
+	const places = $derived(placesOf(table.columns, catalog.layoutOf(table, place)));
 	const shown = $derived(shownColumns(table.columns, places));
+	const names = $derived(places.map(({ column }) => column));
 	const hidden = $derived(places.filter(({ hidden }) => hidden).map(({ column }) => column));
 
 	let grid = $state<DataGrid>();
@@ -77,7 +81,7 @@
 	}
 
 	export async function arrange(next: ColumnPlace[], column?: string) {
-		const saving = catalog.saveLayout(table, next);
+		const saving = catalog.saveLayout(table, next, place);
 		if (column) void reveal(column);
 		try {
 			await saving;
@@ -89,6 +93,11 @@
 	const move = (column: string, to: Direction) => arrange(moveColumn(places, column, to), column);
 	const hide = (column: string) => arrange(setHidden(places, [column], true));
 	const show = (columns: string[]) => arrange(setHidden(places, columns, false), columns[0]);
+
+	function choose(columns: string[]) {
+		const added = columns.find((name) => hidden.includes(name));
+		return arrange(showOnly(places, columns), added);
+	}
 
 	export async function filter(next: Filter[]): Promise<string | null> {
 		if (!(await view.open(view.sort, next))) {
@@ -117,7 +126,16 @@
 <div class="flex shrink-0 items-start gap-3 border-b px-3 py-2">
 	<FilterBar {table} filters={view.filters} onchange={filter} />
 	<div class="ml-auto flex shrink-0 items-center gap-1.5">
-		{#if arrangeable && hidden.length > 0}<HiddenColumns {hidden} onshow={show} />{/if}
+		{#if place === 'rows'}
+			<ColumnsMenu
+				choices={shownColumns(table.columns, showOnly(places, names))}
+				chosen={shown.map(({ name }) => name)}
+				note="Only for rows behind a chart. The table stays as it is."
+				onchange={choose}
+			/>
+		{:else if hidden.length > 0}
+			<HiddenColumns {hidden} onshow={show} />
+		{/if}
 		{@render tools?.()}
 	</div>
 </div>
@@ -141,6 +159,6 @@
 		onsort={sort}
 		{editable}
 		{onedit}
-		headerMenu={arrangeable ? headerMenu : undefined}
+		{headerMenu}
 	/>
 {/if}

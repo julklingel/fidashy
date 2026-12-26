@@ -3,12 +3,12 @@
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
 	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
+	import ColumnsMenu from '#lib/features/catalog/ColumnsMenu.svelte';
 	import { count } from '#lib/format.ts';
 	import { useCategories } from './categories.svelte.ts';
 	import type { CategoryEditing, Proposal } from './editing.svelte.ts';
 	import { selectionOf } from './selection.ts';
 	import { SimilarColumns } from './similar-columns.svelte.ts';
-	import SimilarColumnsMenu from './SimilarColumnsMenu.svelte';
 	import SimilarTable from './SimilarTable.svelte';
 
 	interface Props {
@@ -60,11 +60,14 @@
 			</Dialog.Description>
 		</Dialog.Header>
 		<div class="flex min-w-0 flex-col gap-2">
-			<SimilarColumnsMenu
-				{choices}
-				chosen={preview.wanted}
-				onchange={(names) => preview.choose(names)}
-			/>
+			<div class="self-end">
+				<ColumnsMenu
+					{choices}
+					chosen={preview.wanted}
+					note="Only shown here. The same rows stay similar."
+					onchange={(names) => preview.choose(names)}
+				/>
+			</div>
 			<SimilarTable {columns} groups={preview.groups} {unticked} />
 		</div>
 		<Dialog.Footer>

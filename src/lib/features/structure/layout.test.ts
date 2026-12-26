@@ -12,6 +12,7 @@ const table = (
 	rowCount: 0,
 	columns: Array.from({ length: columns }, (_, i) => ({ name: `c${i}`, type: 'text' as const })),
 	layout: [],
+	rowsLayout: [],
 	linked: sources ? { sources, columns: [] } : null,
 	position
 });

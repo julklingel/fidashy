@@ -1,6 +1,6 @@
-import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { resolve } from '$app/paths';
 import type { Filter } from '#lib/api/index.ts';
+import { openWindow } from '#lib/window.ts';
 
 /** Rows of a table to show in a window of their own. */
 export interface RowSelection {
@@ -13,17 +13,14 @@ export interface RowSelection {
 /** Opens a window. The capability `rows` in `src-tauri` belongs to the labels that start like this. */
 export function openRowsWindow({ name, table, filters }: RowSelection): Promise<void> {
 	const query = new URLSearchParams({ name, table, filters: JSON.stringify(filters) });
-	const opened = new WebviewWindow(`rows-${crypto.randomUUID()}`, {
+	return openWindow({
+		label: `rows-${crypto.randomUUID()}`,
 		url: `${resolve('/rows')}?${query}`,
 		title: `${name} – ${table}`,
 		width: 1000,
 		height: 640,
 		minWidth: 480,
 		minHeight: 320
-	});
-	return new Promise((done, fail) => {
-		void opened.once('tauri://created', () => done());
-		void opened.once('tauri://error', ({ payload }) => fail(new Error(String(payload))));
 	});
 }
 

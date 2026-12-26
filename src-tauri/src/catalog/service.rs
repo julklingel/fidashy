@@ -9,7 +9,7 @@ use crate::core::database::{self, parquet_source, quote};
 use crate::core::duplicates::RowIdentity;
 use crate::core::error::AppResult;
 use crate::core::frame::{self, column};
-use crate::core::layout::{self, ColumnPlace};
+use crate::core::layout::{self, ColumnPlace, Place};
 use crate::core::linked;
 use crate::core::structures;
 
@@ -33,7 +33,8 @@ pub fn list_tables(state: &AppState) -> AppResult<Vec<Table>> {
             Ok(Table {
                 row_count: database::row_count(&connection, &name)?,
                 columns,
-                layout: layout::find(&connection, &name)?,
+                layout: layout::find(&connection, &name, Place::Table)?,
+                rows_layout: layout::find(&connection, &name, Place::Rows)?,
                 linked: linked::find(&connection, &name)?,
                 name,
             })
@@ -112,12 +113,17 @@ pub fn drop_table(state: &AppState, name: &str) -> AppResult<()> {
     Ok(())
 }
 
-/// Remembers the order of the columns in the table view, and which ones are hidden.
-pub fn save_layout(state: &AppState, table: &str, columns: &[ColumnPlace]) -> AppResult<()> {
+/// Remembers the order of the columns in one place, and which ones are hidden.
+pub fn save_layout(
+    state: &AppState,
+    table: &str,
+    place: Place,
+    columns: &[ColumnPlace],
+) -> AppResult<()> {
     let mut connection = state.db.writer();
     let transaction = connection.transaction()?;
     ensure_exists(&transaction, table)?;
-    layout::save(&transaction, table, columns)?;
+    layout::save(&transaction, table, place, columns)?;
     transaction.commit()?;
     Ok(())
 }

@@ -137,7 +137,7 @@ mod tests {
     use crate::catalog::{NewTable, create_table, drop_table, list_tables, rename_table};
     use crate::core::categories::Setup;
     use crate::core::columns::ColumnType;
-    use crate::core::layout::ColumnPlace;
+    use crate::core::layout::{ColumnPlace, Place};
     use crate::core::linked::{ColumnLink, LinkedColumn, LinkedTable};
     use crate::core::testing;
     use crate::enrich::{AppendPlan, EnrichPlan, SharedValues, append, enrich};
@@ -321,7 +321,9 @@ mod tests {
         {
             let connection = state.db.writer();
             categories::save(&connection, &setup).unwrap();
-            layout::save(&connection, "bank", &[place("kind"), place("id")]).unwrap();
+            let columns = [place("kind"), place("id")];
+            layout::save(&connection, "bank", Place::Table, &columns).unwrap();
+            layout::save(&connection, "bank", Place::Rows, &columns[..1]).unwrap();
         }
         // Only another case.
         save(&state, &change("kind", "Kind", "'bank'[direction] & \"!\"")).unwrap();
@@ -329,6 +331,7 @@ mod tests {
         let table = list_tables(&state).unwrap().remove(0);
         assert_eq!(table.columns[3].formula.as_deref(), Some("[direction] & \"!\""));
         assert_eq!(table.layout, [place("Kind"), place("id")]);
+        assert_eq!(table.rows_layout, [place("Kind")]);
         let found = categories::find(&state.db.reader().unwrap(), "account").unwrap().unwrap();
         assert_eq!(found.identifying, ["Kind"]);
         assert_eq!(found.preview, ["id", "Kind"]);
@@ -339,6 +342,7 @@ mod tests {
         create_table(&state, &NewTable::all(&id, "account")).unwrap();
         let table = list_tables(&state).unwrap().remove(0);
         assert_eq!((table.columns[0].formula.as_ref(), table.layout), (None, vec![]));
+        assert!(table.rows_layout.is_empty());
     }
 
     #[test]
