@@ -13,6 +13,7 @@ import type {
 	EnrichOutcome,
 	EnrichPlan,
 	JoinCheck,
+	LayoutPlace,
 	JoinStep,
 	LinkedTable,
 	MatchProgress,
@@ -69,8 +70,8 @@ export const catalog = {
 	create: (table: NewTable) => call<SavedRows>('create_table', { table }),
 	rename: (from: string, to: string) => call<void>('rename_table', { from, to }),
 	drop: (name: string) => call<void>('drop_table', { name }),
-	saveLayout: (table: string, columns: ColumnPlace[]) =>
-		call<void>('save_layout', { table, columns })
+	saveLayout: (table: string, place: LayoutPlace, columns: ColumnPlace[]) =>
+		call<void>('save_layout', { table, place, columns })
 };
 
 export const link = {

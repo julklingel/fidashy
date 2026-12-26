@@ -4,7 +4,7 @@ use super::{
     model::{NewTable, SavedRows, Table},
     service,
 };
-use crate::core::layout::ColumnPlace;
+use crate::core::layout::{ColumnPlace, Place};
 use crate::core::{AppState, error::AppResult, run_blocking};
 
 #[tauri::command]
@@ -36,8 +36,9 @@ pub async fn drop_table(state: State<'_, AppState>, name: String) -> AppResult<(
 pub async fn save_layout(
     state: State<'_, AppState>,
     table: String,
+    place: Place,
     columns: Vec<ColumnPlace>,
 ) -> AppResult<()> {
     let state = state.inner().clone();
-    run_blocking(move || service::save_layout(&state, &table, &columns)).await
+    run_blocking(move || service::save_layout(&state, &table, place, &columns)).await
 }

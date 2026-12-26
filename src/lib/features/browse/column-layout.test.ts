@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { ColumnPlace, TableColumn } from '#lib/api/index.ts';
-import { insertColumn, moveColumn, placesOf, setHidden, shownColumns } from './column-layout.ts';
+import {
+	insertColumn,
+	moveColumn,
+	placesOf,
+	setHidden,
+	shownColumns,
+	showOnly
+} from './column-layout.ts';
 
 const columns = ['a', 'b', 'c', 'd'].map((name): TableColumn => ({
 	name,
@@ -40,6 +47,10 @@ describe('moveColumn', () => {
 		expect(moveColumn(places, 'a', 'left')).toBe(places);
 		expect(moveColumn(places, 'd', 'right')).toBe(places);
 	});
+});
+
+it('shows only some columns, in the same order', () => {
+	expect(written(showOnly(places, ['d', 'b']))).toBe('(a) b (c) d');
 });
 
 it('puts new columns next to another one', () => {

@@ -1,5 +1,6 @@
 import { createContext } from 'svelte';
 import { dashboards, messageOf, type Dashboard } from '#lib/api/index.ts';
+import { announceBoard } from './sync.ts';
 
 /** The list of dashboards, shared by the whole app. */
 export class Dashboards {
@@ -35,6 +36,7 @@ export class Dashboards {
 
 	async delete(id: string) {
 		await dashboards.delete(id);
+		void announceBoard(id);
 		await this.refresh();
 	}
 }

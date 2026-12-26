@@ -12,6 +12,8 @@ pub struct Table {
     pub columns: Vec<Column>,
     /// The order in which the table view shows the columns. Missing ones come last.
     pub layout: Vec<ColumnPlace>,
+    /// The same for windows with the rows behind a chart. Empty if they look like the table view.
+    pub rows_layout: Vec<ColumnPlace>,
     /// Where the columns come from, if this is a linked table.
     pub linked: Option<LinkedTable>,
 }

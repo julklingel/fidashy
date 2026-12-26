@@ -20,6 +20,8 @@ export interface Table {
 	columns: TableColumn[];
 	/** The order in which the table view shows the columns. Missing ones come last. */
 	layout: ColumnPlace[];
+	/** The same for windows with the rows behind a chart. Empty if they look like the table view. */
+	rowsLayout: ColumnPlace[];
 	/** Where the columns come from, if this is a linked table. */
 	linked: LinkedTable | null;
 }
@@ -28,6 +30,9 @@ export interface TableColumn extends Column {
 	/** How the values are worked out. Only calculated columns have one. */
 	formula?: string;
 }
+
+/** Where columns are shown. Each place has an arrangement of its own. */
+export type LayoutPlace = 'table' | 'rows';
 
 export interface ColumnPlace {
 	column: string;

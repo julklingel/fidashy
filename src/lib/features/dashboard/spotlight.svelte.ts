@@ -10,55 +10,87 @@ interface Selection {
 	rows: PointRows;
 }
 
+/** Everything that other windows need to show the same. */
+export interface SpotlightState {
+	/** In the order of the clicks. */
+	kept: Selection[];
+	preview: Selection | null;
+}
+
 /**
  * The rows that the user looks at. A click keeps a point selected, and the pointer previews one. A
  * chart that is limited by a selection can have the next one, which then narrows the rows further.
  */
 export class Spotlight {
-	/** In the order of the clicks. */
-	#kept = $state.raw<Selection[]>([]);
-	#preview = $state.raw<Selection | null>(null);
+	#state = $state.raw<SpotlightState>({ kept: [], preview: null });
 	#timer: ReturnType<typeof setTimeout> | undefined;
+	#onchange: (state: SpotlightState) => void;
+
+	/** `onchange` hears about changes in this window, but not about those from `follow`. */
+	constructor(onchange: (state: SpotlightState) => void = () => {}) {
+		this.#onchange = onchange;
+	}
+
+	get state(): SpotlightState {
+		return this.#state;
+	}
+
+	/** Shows what the user points at in another window. */
+	follow(state: SpotlightState) {
+		this.#state = state;
+	}
+
+	#change(changes: Partial<SpotlightState>) {
+		this.#state = { ...this.#state, ...changes };
+		this.#onchange(this.#state);
+	}
+
+	#setPreview(preview: Selection | null) {
+		if (preview || this.#state.preview) this.#change({ preview });
+	}
 
 	/** The pointer moved to another point of a chart, or between its points. */
 	aim(source: Chart, rows: PointRows | null) {
 		clearTimeout(this.#timer);
 		if (this.selected(source)) return;
 		// The gap between two bars should not bring back all rows either.
-		this.#timer = setTimeout(() => (this.#preview = rows && { source, rows }), REST);
+		this.#timer = setTimeout(() => this.#setPreview(rows && { source, rows }), REST);
 	}
 
 	/** The pointer left the chart. The next one has to be whole again when the pointer gets there. */
 	leave() {
 		clearTimeout(this.#timer);
-		this.#preview = null;
+		this.#setPreview(null);
 	}
 
 	/** Keeps a point selected until `release`. */
 	keep(source: Chart, rows: PointRows) {
 		this.release(source);
-		this.#kept = [...this.#kept, { source, rows }];
+		this.#change({ kept: [...this.#state.kept, { source, rows }] });
 	}
 
 	/** Undoes the selection of a chart, and the later ones that were made among its rows. */
 	release(source: Chart) {
 		this.leave();
-		const start = this.#kept.findIndex((other) => other.source.id === source.id);
-		if (start < 0) return;
-		const { table } = source.spec;
-		this.#kept = this.#kept.filter(
-			(other, index) => index < start || other.source.spec.table !== table
-		);
+		const { kept } = this.#state;
+		const start = kept.findIndex((other) => other.source.id === source.id);
+		// The table may have another name since the click.
+		const table = kept[start]?.source.spec.table;
+		if (table === undefined) return;
+		this.#change({
+			kept: kept.filter((other, index) => index < start || other.source.spec.table !== table)
+		});
 	}
 
 	/** The point that is selected in a chart. */
 	selected({ id }: Chart): PointRows | null {
-		return this.#kept.find(({ source }) => source.id === id)?.rows ?? null;
+		return this.#state.kept.find(({ source }) => source.id === id)?.rows ?? null;
 	}
 
 	/** The rows that a chart should be limited to, if any. */
 	on(chart: Chart): PointRows | null {
-		const steps = this.#preview ? [...this.#kept, this.#preview] : this.#kept;
+		const { kept, preview } = this.#state;
+		const steps = preview ? [...kept, preview] : kept;
 		// A chart with a selection stays as it was at the click.
 		const own = steps.findIndex(({ source }) => source.id === chart.id);
 		const limits = (own < 0 ? steps : steps.slice(0, own)).filter(

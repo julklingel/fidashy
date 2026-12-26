@@ -1,6 +1,14 @@
 import { createContext } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
-import { catalog, messageOf, type ColumnPlace, type Table } from '#lib/api/index.ts';
+import {
+	catalog,
+	messageOf,
+	type ColumnPlace,
+	type LayoutPlace,
+	type Table
+} from '#lib/api/index.ts';
+
+const layoutKey = ({ name }: Table, place: LayoutPlace) => `${place}/${name}`;
 
 /** The tables in the database, shared by the whole app. */
 export class Catalog {
@@ -54,19 +62,26 @@ export class Catalog {
 		await this.refresh();
 	}
 
-	/** How the table view arranges the columns of a table. */
-	layoutOf(table: Table): ColumnPlace[] {
-		return this.#layouts.get(table.name) ?? table.layout;
+	/**
+	 * How the columns of a table are arranged. The windows with the rows behind a chart look like the
+	 * table view until the user changes them.
+	 */
+	layoutOf(table: Table, place: LayoutPlace = 'table'): ColumnPlace[] {
+		const changed = this.#layouts.get(layoutKey(table, place));
+		if (changed) return changed;
+		if (place === 'table') return table.layout;
+		return table.rowsLayout.length > 0 ? table.rowsLayout : this.layoutOf(table);
 	}
 
 	/** Shows the columns like this right away and remembers it. */
-	async saveLayout(table: Table, columns: ColumnPlace[]) {
-		const before = this.layoutOf(table);
-		this.#layouts.set(table.name, columns);
+	async saveLayout(table: Table, columns: ColumnPlace[], place: LayoutPlace = 'table') {
+		const key = layoutKey(table, place);
+		const before = this.layoutOf(table, place);
+		this.#layouts.set(key, columns);
 		try {
-			await catalog.saveLayout(table.name, columns);
+			await catalog.saveLayout(table.name, place, columns);
 		} catch (error) {
-			this.#layouts.set(table.name, before);
+			this.#layouts.set(key, before);
 			throw error;
 		}
 	}

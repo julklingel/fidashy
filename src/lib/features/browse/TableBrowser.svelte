@@ -133,7 +133,6 @@
 
 <TableRows
 	bind:this={list}
-	arrangeable
 	columnActions={table.linked ? undefined : columnActions}
 	tools={table.linked ? undefined : tools}
 	revealed={start?.revealed}
