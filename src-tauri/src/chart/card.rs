@@ -32,8 +32,10 @@ pub fn read(
     Ok(ChartData {
         axis: AxisKind::Names,
         series: vec![unnamed.clone()],
-        points: vec![Point { x: unnamed, end: None, values: vec![value] }],
+        points: vec![Point { x: unnamed, end: None, values: vec![value], details: Vec::new() }],
         series_axis: AxisKind::Names,
+        detail_axis: AxisKind::Names,
+        hidden_details: 0,
         series_ends: vec![None],
         totals: None,
         hidden_values: 0,

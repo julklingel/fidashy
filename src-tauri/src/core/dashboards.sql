@@ -40,7 +40,10 @@ CREATE TABLE IF NOT EXISTS dashboards.charts (
     -- How a card combines the values of its x column.
     across VARCHAR,
     -- Whether a matrix ends with totals.
-    totals BOOLEAN DEFAULT false
+    totals BOOLEAN DEFAULT false,
+    -- Splits the rows of a matrix.
+    detail_column VARCHAR,
+    detail_grain VARCHAR
 );
 
 -- Filters for all charts of a dashboard that show the table. There is at most one row for each
@@ -71,6 +74,8 @@ ALTER TABLE dashboards.charts ADD COLUMN IF NOT EXISTS summaries VARCHAR DEFAULT
 ALTER TABLE dashboards.charts ADD COLUMN IF NOT EXISTS category_grain VARCHAR;
 ALTER TABLE dashboards.charts ADD COLUMN IF NOT EXISTS across VARCHAR;
 ALTER TABLE dashboards.charts ADD COLUMN IF NOT EXISTS totals BOOLEAN DEFAULT false;
+ALTER TABLE dashboards.charts ADD COLUMN IF NOT EXISTS detail_column VARCHAR;
+ALTER TABLE dashboards.charts ADD COLUMN IF NOT EXISTS detail_grain VARCHAR;
 
 -- For files from before dashboards had a period.
 ALTER TABLE dashboards.dashboards ADD COLUMN IF NOT EXISTS period VARCHAR;

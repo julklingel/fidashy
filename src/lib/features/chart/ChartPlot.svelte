@@ -54,7 +54,12 @@
 	}
 
 	function hover(point: PointRef | null) {
-		if (point?.point === hovered?.point && point?.series === hovered?.series) return;
+		if (
+			point?.point === hovered?.point &&
+			point?.series === hovered?.series &&
+			point?.detail === hovered?.detail
+		)
+			return;
 		hovered = point;
 		onhover?.(point && pointRows(spec, data, point));
 	}
@@ -82,7 +87,7 @@
 	{#if ondrill}
 		<PointMenu
 			locate={locateForMenu}
-			describe={(point) => describePoint(data, point)}
+			describe={(point) => describePoint(spec, data, point)}
 			onpick={drill}
 		>
 			{@render drawn()}

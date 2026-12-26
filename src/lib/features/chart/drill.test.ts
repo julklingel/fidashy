@@ -19,6 +19,8 @@ const spec: ChartSpec = {
 	aggregate: 'count',
 	y: null,
 	category: null,
+	detail: null,
+	detailGrain: null,
 	categoryGrain: null,
 	across: null,
 	totals: false,
@@ -33,6 +35,8 @@ const data = (points: Partial<ChartData['points'][0]>[], series = [value(null)])
 	points: points.map((point) => ({ x: other, end: null, values: [1], ...point })),
 	hiddenValues: 0,
 	seriesAxis: { type: 'names' },
+	detailAxis: { type: 'names' },
+	hiddenDetails: 0,
 	seriesEnds: [],
 	totals: null,
 	skippedRows: 0
@@ -77,13 +81,24 @@ it('finds a period in the columns of a matrix', () => {
 		filter('day', 'atLeast', '2024-01-01'),
 		filter('day', 'lessThan', '2024-02-01')
 	]);
-	expect(describePoint(months, { point: 0, series: 0 })).toBe('Jan 2024, Rome');
+	expect(describePoint(byDay, months, { point: 0, series: 0 })).toBe('Jan 2024, Rome');
+});
+
+it('finds the rows inside a group', () => {
+	const kinds = data([{ x: value('Food'), details: [{ x: value(null), end: null, values: [1] }] }]);
+	const grouped = { ...spec, kind: 'matrix' as const, detail: 'part' };
+	const ref = { point: 0, series: null, detail: 0 };
+	expect(pointFilters(grouped, kinds, ref)).toEqual([
+		filter('shop', 'equals', 'Food'),
+		filter('part', 'isEmpty')
+	]);
+	expect(describePoint(grouped, kinds, ref)).toBe('Empty, Food');
 });
 
 it('names a point', () => {
 	const shops = data([{ x: value('Rome') }], [value('Bread'), other]);
-	expect(describePoint(shops, { point: 0, series: null })).toBe('Rome');
-	expect(describePoint(shops, { point: 0, series: 1 })).toBe('Other, Rome');
+	expect(describePoint(spec, shops, { point: 0, series: null })).toBe('Rome');
+	expect(describePoint(spec, shops, { point: 0, series: 1 })).toBe('Other, Rome');
 });
 
 describe('parts under the pointer', () => {

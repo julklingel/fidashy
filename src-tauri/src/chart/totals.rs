@@ -43,12 +43,15 @@ pub fn read(
                 x: name(key(*aggregate)),
                 end: None,
                 values: values.to_vec(),
+                details: Vec::new(),
             })
             .collect();
     }
     Ok(ChartData {
         axis: AxisKind::Names,
         series_axis: AxisKind::Names,
+        detail_axis: AxisKind::Names,
+        hidden_details: 0,
         series_ends: vec![None; series.len()],
         totals: None,
         series,

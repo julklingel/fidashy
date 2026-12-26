@@ -115,11 +115,18 @@ export function arrangeLike(data: ChartData, base: ChartData): ChartData {
 		totals: data.totals && {
 			...data.totals,
 			points: pick(data.totals.points, points),
+			details: pick(data.totals.details, points),
 			series: pick(data.totals.series, series)
 		},
 		points: pick(data.points, points).map((point) => ({
 			...point,
-			values: pick(point.values, series)
+			values: pick(point.values, series),
+			...(point.details && {
+				details: point.details.map((detail) => ({
+					...detail,
+					values: pick(detail.values, series)
+				}))
+			})
 		}))
 	};
 }

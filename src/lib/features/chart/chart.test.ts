@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ChartData, ChartSpec, Filter } from '#lib/api/index.ts';
 import { formatLabel, formatValue, omissions } from './labels.ts';
 import { arrangeLike, pieLegend, ringLegend, toPlot } from './plot.ts';
-import { sortedRows } from './matrix.ts';
+import { matrixRows, sorted } from './matrix.ts';
 import { moveItem, slide } from './reorder.ts';
 import {
 	changeKind,
@@ -31,6 +31,8 @@ const data = (changes: Partial<ChartData>): ChartData => ({
 	points: [],
 	hiddenValues: 0,
 	seriesAxis: { type: 'names' },
+	detailAxis: { type: 'names' },
+	hiddenDetails: 0,
 	seriesEnds: [],
 	totals: null,
 	skippedRows: 0,
@@ -126,6 +128,25 @@ describe('spec', () => {
 		});
 		const line = suggestSpec(orders, 'line');
 		expect(changeKind(line, 'matrix', orders)).toMatchObject({ x: 'day', category: 'shop' });
+	});
+
+	it('splits the rows of a matrix', () => {
+		const matrix = suggestSpec(orders, 'matrix');
+		const byYear = normalizeSpec({ ...matrix, x: 'day', detail: 'day', category: null }, orders);
+		expect(byYear).toMatchObject({ grain: 'year', detail: 'day', detailGrain: 'month' });
+		const change = (changes: Partial<ChartSpec>) =>
+			normalizeSpec({ ...byYear, ...changes }, orders);
+		expect(change({ detailGrain: 'quarter' }).detailGrain).toBe('quarter');
+		expect(change({ grain: 'month' })).toMatchObject({ grain: 'month', detailGrain: 'day' });
+		// A year does not fit into a quarter, and no day can be split.
+		expect(change({ grain: 'quarter', detailGrain: 'year' }).detailGrain).toBe('month');
+		expect(change({ grain: 'day' })).toMatchObject({ grain: 'year', detailGrain: 'month' });
+		expect(describeSpec(byYear)).toBe('Total price by day');
+		// The same names again would split nothing.
+		expect(normalizeSpec({ ...matrix, detail: 'shop' }, orders).detail).toBeNull();
+		const parts = normalizeSpec({ ...matrix, detail: 'items' }, orders);
+		expect(describeSpec(parts)).toBe('Total price by shop, items and day');
+		expect(changeKind(parts, 'bar', orders).detail).toBeNull();
 	});
 
 	it('finds columns of a table that are gone', () => {
@@ -262,13 +283,31 @@ it('sizes slices below zero by their amount', () => {
 it('sorts a matrix by any column', () => {
 	const matrix = data({
 		points: [point('a', 1, null), point('b', 3, 5), point('c', 2, 4)],
-		totals: { points: [1, 8, 6], series: [6, 9], all: 15 }
+		totals: { points: [1, 8, 6], details: [], series: [6, 9], all: 15 }
 	});
-	expect(sortedRows(matrix, null)).toEqual([0, 1, 2]);
-	expect(sortedRows(matrix, { by: 'name', descending: true })).toEqual([2, 1, 0]);
-	expect(sortedRows(matrix, { by: 0, descending: true })).toEqual([1, 2, 0]);
-	expect(sortedRows(matrix, { by: 1, descending: false })).toEqual([2, 1, 0]);
-	expect(sortedRows(matrix, { by: 'total', descending: false })).toEqual([0, 2, 1]);
+	const rows = (sort: Parameters<typeof sorted>[2]) =>
+		sorted(matrix.points, matrix.totals?.points, sort);
+	expect(rows(null)).toEqual([0, 1, 2]);
+	expect(rows({ by: 'name', descending: true })).toEqual([2, 1, 0]);
+	expect(rows({ by: 0, descending: true })).toEqual([1, 2, 0]);
+	expect(rows({ by: 1, descending: false })).toEqual([2, 1, 0]);
+	expect(rows({ by: 'total', descending: false })).toEqual([0, 2, 1]);
+});
+
+it('puts open rows below their group', () => {
+	const matrix = data({
+		points: [
+			{ ...point('Food', 5), details: [point('Bread', 1), point('Fish', 4)] },
+			{ ...point('Rent', 9), details: [point(null, 9)] }
+		]
+	});
+	const rows = (sort: Parameters<typeof sorted>[2], ...open: (string | null)[]) =>
+		matrixRows(matrix, sort, (x) => x.type === 'value' && open.includes(x.value)).map(
+			({ point, detail }) => `${point}/${detail ?? '-'}`
+		);
+	expect(rows(null)).toEqual(['0/-', '1/-']);
+	expect(rows(null, 'Food')).toEqual(['0/-', '0/0', '0/1', '1/-']);
+	expect(rows({ by: 0, descending: true }, 'Food')).toEqual(['1/-', '0/-', '0/1', '0/0']);
 });
 
 it('moves an item and makes way for it', () => {

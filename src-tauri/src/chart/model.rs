@@ -15,6 +15,10 @@ pub struct ChartData {
     pub points: Vec<Point>,
     /// What the series of a matrix are. Always names for other charts.
     pub series_axis: AxisKind,
+    /// What the rows below the rows of a matrix are.
+    pub detail_axis: AxisKind,
+    /// Rows below others that did not fit.
+    pub hidden_details: u64,
     /// Where each series ends, if it covers a range or a period.
     pub series_ends: Vec<Option<String>>,
     /// Only for a matrix that has them.
@@ -31,6 +35,8 @@ pub struct ChartData {
 pub struct Totals {
     /// One per point.
     pub points: Vec<Option<f64>>,
+    /// One per row below each point.
+    pub details: Vec<Vec<Option<f64>>>,
     /// One per series.
     pub series: Vec<Option<f64>>,
     pub all: Option<f64>,
@@ -66,4 +72,7 @@ pub struct Point {
     pub end: Option<String>,
     /// One per series.
     pub values: Vec<Option<f64>>,
+    /// The rows below a row of a matrix.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub details: Vec<Point>,
 }

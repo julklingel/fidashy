@@ -101,6 +101,9 @@ export function omissions(spec: ChartSpec, data: ChartData): string | null {
 	if (spec.kind === 'pie' && data.points.some(({ values }) => (values[0] ?? 0) < 0)) {
 		notes.push('Red slices are below zero');
 	}
+	if (data.hiddenDetails > 0) {
+		notes.push(`Leaves out ${count(data.hiddenDetails, 'row')} inside the groups`);
+	}
 	if (data.skippedRows > 0) {
 		const columns = [spec.x, ...(spec.kind === 'matrix' && spec.category ? [spec.category] : [])];
 		const names = columns.map((name) => `“${name}”`).join(' or ');

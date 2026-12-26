@@ -36,6 +36,12 @@ export interface ChartSpec {
 	 * the columns of a matrix.
 	 */
 	category: string | null;
+	/**
+	 * Column that splits each row of a matrix into further rows, which open below it. Can be the same
+	 * as `x` to split years into months.
+	 */
+	detail: string | null;
+	detailGrain: Grain | null;
 	/** How finely dates are grouped in the columns of a matrix. Fits the data if missing. */
 	categoryGrain: Grain | null;
 	/**
@@ -117,12 +123,16 @@ export interface ChartPoint {
 	end: string | null;
 	/** One per series. */
 	values: (number | null)[];
+	/** The rows below a row of a matrix, if there are any. */
+	details?: ChartPoint[];
 }
 
 /** They cover all rows, also those of x values that did not fit. */
 export interface ChartTotals {
 	/** One per point. */
 	points: (number | null)[];
+	/** One per row below each point. */
+	details: (number | null)[][];
 	/** One per series. */
 	series: (number | null)[];
 	all: number | null;
@@ -139,6 +149,10 @@ export interface ChartData {
 	points: ChartPoint[];
 	/** What the series of a matrix are. Always names for other charts. */
 	seriesAxis: ChartAxis;
+	/** What the rows below the rows of a matrix are. */
+	detailAxis: ChartAxis;
+	/** Rows below others that did not fit. */
+	hiddenDetails: number;
 	/** Where each series ends, if it covers a range or a period. */
 	seriesEnds: (string | null)[];
 	/** Only for a matrix that has them. */

@@ -26,6 +26,7 @@
 		aggregatesOf,
 		changeKind,
 		describeValue,
+		finerGrains,
 		grains,
 		grainsOf,
 		isAdditive,
@@ -76,8 +77,10 @@
 	const columns = $derived(table?.columns ?? []);
 	const numbers = $derived(table ? numericColumns(table) : []);
 	const combinations = $derived(aggregatesOf(spec.kind));
-	const grainsFor = (name: string | null) =>
-		grainsOf(columns.find((column) => column.name === name));
+	const columnOf = (name: string | null) => columns.find((column) => column.name === name);
+	const grainsFor = (name: string | null) => grainsOf(columnOf(name));
+	/** Whether the rows of a matrix are longer periods that open into shorter ones. */
+	const splitsDates = $derived(spec.detail !== null && spec.detail === spec.x);
 	const periods = $derived(grainsFor(spec.x));
 	const dates = $derived(table ? timeColumns(table) : []);
 	const period = $derived(periodFilter(spec));
@@ -147,8 +150,50 @@
 			<Field.Field>
 				<Field.Title>{x}</Field.Title>
 				<ColumnSelect {columns} label={x} value={spec.x} onchange={(x) => change({ x })} />
-				{@render grouping(periods, spec.grain, (grain) => change({ grain }))}
+				{#if splitsDates}
+					{@render length(
+						'Length of a period in the rows',
+						periods.filter((grain) => finerGrains(columnOf(spec.x), grain).length > 0),
+						spec.grain,
+						(grain) => change({ grain })
+					)}
+				{:else}
+					{@render grouping(periods, spec.grain, (grain) => change({ grain }))}
+				{/if}
 			</Field.Field>
+			{#if spec.kind === 'matrix'}
+				<Field.Field>
+					<Field.Title>Rows inside</Field.Title>
+					<ColumnSelect
+						columns={columns.filter((column) => column.name !== spec.x || periods.length > 0)}
+						label="Rows inside"
+						emptyLabel="None"
+						value={spec.detail ?? ''}
+						onchange={(detail) => change({ detail: detail || null })}
+					/>
+					{#if splitsDates}
+						{@render length(
+							'Length of a period inside',
+							finerGrains(columnOf(spec.x), spec.grain),
+							spec.detailGrain,
+							(detailGrain) => change({ detailGrain })
+						)}
+					{:else}
+						{@render grouping(grainsFor(spec.detail), spec.detailGrain, (detailGrain) =>
+							change({ detailGrain })
+						)}
+					{/if}
+					<Field.Description>
+						{#if spec.detail === null}
+							Lets each row open, like a category with its subcategories. Choose the same date again
+							for years with their months.
+						{:else}
+							A click on a row opens and closes it. The row itself has the values of all rows
+							inside.
+						{/if}
+					</Field.Description>
+				</Field.Field>
+			{/if}
 		{/if}
 
 		<Field.Field>
@@ -189,12 +234,7 @@
 					onchange={(x) => change({ x })}
 				/>
 				{#if periods.length > 0}
-					<ChoiceSelect
-						label="Length of a period"
-						options={periods.map((grain) => ({ value: grain, label: grains[grain] }))}
-						value={spec.grain ?? ''}
-						onchange={(grain) => change({ grain: grain as Grain })}
-					/>
+					{@render length('Length of a period', periods, spec.grain, (grain) => change({ grain }))}
 				{/if}
 				{#if spec.across}
 					{const place = $derived(spec.grain ?? `“${spec.x}”`)}
@@ -321,4 +361,18 @@
 			onchange={(grain) => onchange((grain || null) as Grain | null)}
 		/>
 	{/if}
+{/snippet}
+
+{#snippet length(
+	label: string,
+	periods: Grain[],
+	value: Grain | null,
+	onchange: (grain: Grain) => void
+)}
+	<ChoiceSelect
+		{label}
+		options={periods.map((grain) => ({ value: grain, label: grains[grain] }))}
+		value={value ?? ''}
+		onchange={(grain) => onchange(grain as Grain)}
+	/>
 {/snippet}

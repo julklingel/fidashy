@@ -28,6 +28,12 @@ pub struct ChartSpec {
     /// Column that splits each x value, into the parts of a stacked bar or into several lines, or the columns of a
     /// matrix.
     pub category: Option<String>,
+    /// Column that splits each row of a matrix into further rows, which open below it. Can be the
+    /// same as `x` to split years into months.
+    #[serde(default)]
+    pub detail: Option<String>,
+    #[serde(default)]
+    pub detail_grain: Option<Grain>,
     /// How finely dates are grouped in the columns of a matrix. Fits the data if missing.
     #[serde(default)]
     pub category_grain: Option<Grain>,
@@ -130,7 +136,7 @@ pub fn table_renamed(connection: &Connection, from: &str, to: &str) -> AppResult
 /// Keeps charts and filters connected to a column that got another name. Call it in the same
 /// transaction.
 pub fn column_renamed(connection: &Connection, table: &str, from: &str, to: &str) -> AppResult<()> {
-    for role in ["x_column", "y_column", "category_column"] {
+    for role in ["x_column", "y_column", "category_column", "detail_column"] {
         connection.execute(
             &format!("UPDATE dashboards.charts SET {role} = ? WHERE table_name = ? AND {role} = ?"),
             [to, table, from],
@@ -247,7 +253,7 @@ mod tests {
                 .execute(
                     "INSERT INTO dashboards.charts
                      VALUES (?, 'd', '', 'bar', ?, 'x', NULL, 'count', NULL, NULL, 0, 0, 6, 6, '[]',
-                         '[]', '[]', NULL, NULL, false)",
+                         '[]', '[]', NULL, NULL, false, NULL, NULL)",
                     [table, table],
                 )
                 .unwrap();
@@ -281,7 +287,7 @@ mod tests {
                 r#"INSERT INTO dashboards.charts
                    SELECT name, 'd', '', 'table', name, '', NULL, 'count', NULL, NULL, 0, 0, 6, 6,
                        '[]', '[{"name":"a","summarized":true},{"name":"b","summarized":false}]', '[]',
-                       NULL, NULL, false
+                       NULL, NULL, false, 'a', NULL
                    FROM (VALUES ('orders'), ('stores')) tables(name)"#,
             )
             .unwrap();
@@ -292,6 +298,10 @@ mod tests {
         assert_eq!(
             testing::rows(&state, "SELECT column_name FROM dashboards.date_columns"),
             [[Some("it's".into())]]
+        );
+        assert_eq!(
+            testing::rows(&state, "SELECT detail_column FROM dashboards.charts ORDER BY id"),
+            [[Some("it's".into())], [Some("a".into())]]
         );
         assert_eq!(
             testing::rows(&state, "SELECT columns FROM dashboards.charts ORDER BY id"),
@@ -316,6 +326,8 @@ mod tests {
                  ALTER TABLE dashboards.charts DROP COLUMN category_grain;
                  ALTER TABLE dashboards.charts DROP COLUMN across;
                  ALTER TABLE dashboards.charts DROP COLUMN totals;
+                 ALTER TABLE dashboards.charts DROP COLUMN detail_column;
+                 ALTER TABLE dashboards.charts DROP COLUMN detail_grain;
                  INSERT INTO dashboards.charts
                  VALUES ('c', 'd', '', 'bar', 't', 'x', NULL, 'count', NULL, NULL, 0, 0, 6, 6)",
             )

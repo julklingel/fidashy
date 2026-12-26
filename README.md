@@ -128,7 +128,8 @@ a row.
 - Cards, tables and matrices are charts as well, so filters, focus and storage work the same for them.
   `chart/card.rs` finds the number of a card, which can also combine a number per month or per shop.
   `chart/totals.rs` has the rows at the end of a table, and the other rows come from `browse`, page by
-  page. `chart/matrix.rs` reads the cells and totals of a matrix. Only these three can have a median:
+  page. `chart/matrix.rs` reads the cells and totals of a matrix,
+  and the rows inside its rows (`ChartSpec.detail`), at most 5,000 of them. Only these three can have a median:
   other charts combine groups again for “Other”, and a median of medians would be wrong.
 - Periods such as `2025-Q1` or `lastMonth` are filters like all others (`core/periods.rs`), and relative
   ones follow today's date. The date slice of a dashboard becomes such a filter for each chart

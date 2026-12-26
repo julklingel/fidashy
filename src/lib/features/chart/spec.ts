@@ -49,6 +49,20 @@ export function grainsOf(column: Column | undefined): Grain[] {
 	return column?.type === 'date' ? forDates : ['minute', 'hour', ...forDates];
 }
 
+/** The shorter periods that the ones of `grain` can be split into. The last one is the longest. */
+export function finerGrains(column: Column | undefined, grain: Grain | null): Grain[] {
+	const all = grainsOf(column);
+	return all.slice(0, Math.max(0, grain ? all.indexOf(grain) : 0));
+}
+
+/** What periods are split into until the user chooses. */
+const usualSplit: Partial<Record<Grain, Grain>> = {
+	year: 'month',
+	quarter: 'month',
+	month: 'day',
+	week: 'day'
+};
+
 /** Whether parts can be added up to a whole. Averages and extremes cannot. */
 export const isAdditive = ({ aggregate }: ChartSpec) =>
 	aggregate === 'sum' || aggregate === 'count';
@@ -114,6 +128,8 @@ export function suggestSpec(table: ChartTable, kind: ChartKind): ChartSpec {
 			aggregate: y ? 'sum' : 'count',
 			y: y?.name ?? null,
 			category: (kind === 'matrix' && category?.name) || null,
+			detail: null,
+			detailGrain: null,
 			categoryGrain: null,
 			across: null,
 			totals: true,
@@ -174,11 +190,27 @@ export function normalizeSpec(spec: ChartSpec, table: ChartTable | undefined): C
 		spec.aggregate !== 'count' && [fallback, ...others].includes(spec.aggregate)
 			? spec.aggregate
 			: fallback;
+	/** Rows can only be split by their own column if it has dates. */
+	const splitsDates = isMatrix && spec.detail === x && isTime(column(x));
+	const detail = isMatrix && (spec.detail !== x || splitsDates) ? spec.detail : null;
+	const splitUp = () => {
+		const rows = finerGrains(column(x), spec.grain).length > 0 ? spec.grain : 'year';
+		const finer = finerGrains(column(x), rows);
+		const split = grain(detail, spec.detailGrain);
+		const usual = rows && usualSplit[rows];
+		return {
+			rows,
+			split: split && finer.includes(split) ? split : (usual ?? finer.at(-1) ?? null)
+		};
+	};
+	const dates = splitsDates ? splitUp() : null;
 	return {
 		...spec,
+		detail,
+		detailGrain: dates ? dates.split : grain(detail, spec.detailGrain),
 		x,
 		// Nobody could tell what a card shows if the periods followed from the data.
-		grain: grain(x, spec.grain) ?? (isCard && isTime(column(x)) ? 'month' : null),
+		grain: dates?.rows ?? grain(x, spec.grain) ?? (isCard && isTime(column(x)) ? 'month' : null),
 		aggregate: y === null ? 'count' : aggregate,
 		y,
 		category: hasPoints(kind) && !isRound(kind) ? spec.category : null,
@@ -203,6 +235,7 @@ export function problems(spec: ChartSpec, table: ChartTable | undefined): Set<ke
 	if ((hasPoints(spec.kind) || spec.x) && !column(spec.x)) found.add('x');
 	if (spec.y !== null && !isNumeric(column(spec.y))) found.add('y');
 	if (spec.category !== null && !column(spec.category)) found.add('category');
+	if (spec.detail !== null && !column(spec.detail)) found.add('detail');
 	if (spec.filters.some((filter) => !column(filter.column))) found.add('filters');
 	if (spec.kind === 'table') {
 		const isGone = ({ name, summarized }: ShownColumn) =>
@@ -226,6 +259,8 @@ export function describeSpec(spec: ChartSpec): string {
 		const each = `${value.charAt(0).toLowerCase()}${value.slice(1)} per ${spec.grain ?? spec.x}`;
 		return `${aggregates[spec.across]} of ${each}`;
 	}
-	const by = [spec.x, spec.category].filter((name) => name !== null).join(' and ');
-	return `${value} by ${by}`;
+	const detail = spec.detail === spec.x ? null : spec.detail;
+	const names = [spec.x, detail, spec.category].filter((name) => name !== null);
+	const last = names.pop();
+	return `${value} by ${names.length > 0 ? `${names.join(', ')} and ${last}` : last}`;
 }

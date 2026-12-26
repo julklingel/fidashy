@@ -228,6 +228,7 @@ fn arrange(spec: &ChartSpec, axis: Axis, measure: &Measure, groups: Groups) -> C
         x,
         end,
         values: vec![measure.without_rows(); series.len()],
+        details: Vec::new(),
     };
     let mut index: HashMap<&str, usize> = HashMap::new();
     if let (Some(places), false) = (&axis.places, is_round || groups.groups.is_empty()) {
@@ -261,6 +262,8 @@ fn arrange(spec: &ChartSpec, axis: Axis, measure: &Measure, groups: Groups) -> C
     ChartData {
         axis: axis.kind,
         series_axis: AxisKind::Names,
+        detail_axis: AxisKind::Names,
+        hidden_details: 0,
         series_ends: vec![None; series.len()],
         totals: None,
         series,
@@ -299,6 +302,8 @@ mod tests {
             category_grain: None,
             across: None,
             totals: false,
+            detail: None,
+            detail_grain: None,
             filters: Vec::new(),
             columns: Vec::new(),
             summaries: Vec::new(),
@@ -571,6 +576,76 @@ mod tests {
         table.filters = vec![filter("shop", Operator::Equals, "Bern")];
         table.totals = true;
         assert!(data(&state, &table).unwrap().points.is_empty());
+    }
+
+    #[test]
+    fn a_matrix_can_split_its_rows() {
+        let (state, _dir) = state(
+            "CREATE TABLE t (day DATE, kind VARCHAR, part VARCHAR, n DOUBLE);
+             INSERT INTO t VALUES ('2024-12-30', 'Food', 'Fish', 1), ('2025-01-06', 'Food', 'Bread', 3),
+                 ('2025-03-01', 'Food', 'Fish', 8), ('2025-03-02', 'Rent', NULL, 100),
+                 ('2025-03-03', 'Rent', 'Fish', 7), (NULL, 'Food', 'Bread', 50)",
+        );
+        let inner = |result: &ChartData| -> Vec<String> {
+            let of = |point: &Point| {
+                let parts = point.details.iter().map(|d| format!("{} {:?}", text(&d.x), d.values));
+                format!("{}: {}", text(&point.x), parts.collect::<Vec<_>>().join(", "))
+            };
+            result.points.iter().map(of).collect()
+        };
+        let mut table = spec(ChartKind::Matrix, "kind", Aggregate::Sum, Some("n"));
+        table.detail = Some("part".into());
+        table.totals = true;
+        let result = data(&state, &table).unwrap();
+        assert_eq!(lines(&result), ["Food: 62", "Rent: 107"]);
+        assert_eq!(
+            inner(&result),
+            [
+                "Food: Bread [Some(53.0)], Fish [Some(9.0)]",
+                "Rent: Fish [Some(7.0)], (empty) [Some(100.0)]"
+            ]
+        );
+        let totals = result.totals.unwrap();
+        assert_eq!(totals.details, [[Some(53.0), Some(9.0)], [Some(7.0), Some(100.0)]]);
+        assert_eq!((totals.points, totals.all), (vec![Some(62.0), Some(107.0)], Some(169.0)));
+
+        // Years with their months. A row without a date still counts for its group elsewhere.
+        table.x = "day".into();
+        table.grain = Some(Grain::Year);
+        table.detail = Some("day".into());
+        table.detail_grain = Some(Grain::Month);
+        table.category = Some("kind".into());
+        let result = data(&state, &table).unwrap();
+        assert_eq!(
+            inner(&result),
+            [
+                "2024-01-01T00:00:00: 2024-12-01T00:00:00 [Some(1.0), None]",
+                "2025-01-01T00:00:00: 2025-01-01T00:00:00 [Some(3.0), None], \
+                 2025-03-01T00:00:00 [Some(8.0), Some(107.0)]"
+            ]
+        );
+        assert_eq!(result.points[1].details[1].end.as_deref(), Some("2025-04-01T00:00:00"));
+        assert_eq!(result.detail_axis, AxisKind::Time { grain: Grain::Month });
+
+        table.x = "kind".into();
+        table.category = None;
+        let result = data(&state, &table).unwrap();
+        assert_eq!(lines(&result), ["Food: 62", "Rent: 107"]);
+        assert_eq!(result.points[0].details[3].x, Label::Value { value: None });
+    }
+
+    #[test]
+    fn a_matrix_keeps_the_largest_rows_below_each_row() {
+        let (state, _dir) = state(
+            "CREATE TABLE t AS SELECT 'g' || (range % 10) AS name, 'd' || range AS part, range AS n
+             FROM range(20000)",
+        );
+        let mut table = spec(ChartKind::Matrix, "name", Aggregate::Sum, Some("n"));
+        table.detail = Some("part".into());
+        let result = data(&state, &table).unwrap();
+        assert!(result.points.iter().all(|point| point.details.len() == 500));
+        assert_eq!(result.hidden_details, 15_000);
+        assert!(result.points[9].details.iter().any(|detail| text(&detail.x) == "d19999"));
     }
 
     #[test]

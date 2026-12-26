@@ -211,7 +211,7 @@ mod tests {
                  INSERT INTO dashboards.charts
                  VALUES ('c', 'd', '', 'bar', 't', 'Category_2', NULL, 'count', NULL, 'Subcategory',
                      0, 0, 6, 6, '[{\"column\":\"Category_2\",\"operator\":\"isNotEmpty\"}]',
-                     '[]', '[]', NULL, NULL, false)",
+                     '[]', '[]', NULL, NULL, false, NULL, NULL)",
             )
             .unwrap();
         let link = |name: &str, column: &str| LinkedColumn {

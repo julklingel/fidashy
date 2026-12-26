@@ -1,4 +1,4 @@
-import type { ChartData, ChartLabel, ChartSpec, Filter } from '#lib/api/index.ts';
+import type { ChartData, ChartLabel, ChartPoint, ChartSpec, Filter } from '#lib/api/index.ts';
 import { formatLabel } from './labels.ts';
 import type { PlotRow } from './plot.ts';
 
@@ -8,6 +8,8 @@ export interface PointRef {
 	point: number;
 	/** Position in `ChartData.series`. All categories if missing. */
 	series: number | null;
+	/** Position in the `details` of the point. The whole point if missing. */
+	detail?: number | null;
 }
 
 /** The rows behind a point: those of the chart that also fit these filters. */
@@ -18,7 +20,7 @@ export interface PointRows {
 }
 
 export const pointRows = (spec: ChartSpec, data: ChartData, ref: PointRef): PointRows => ({
-	name: describePoint(data, ref),
+	name: describePoint(spec, data, ref),
 	filters: pointFilters(spec, data, ref)
 });
 
@@ -41,6 +43,14 @@ export function pointFilters(
 					point.x,
 					points.map(({ x }) => x)
 				);
+	const detail = detailOf(point, ref);
+	if (detail && spec.detail !== null) {
+		added.push(
+			...(detail.end !== null && detail.x.type === 'value'
+				? between(spec.detail, detail.x.value ?? '', detail.end)
+				: matching(spec.detail, detail.x, []))
+		);
+	}
 	if (category && spec.category !== null && spec.category !== spec.x) {
 		added.push(
 			...(end !== null && category.type === 'value'
@@ -50,6 +60,9 @@ export function pointFilters(
 	}
 	return added;
 }
+
+const detailOf = (point: ChartPoint | undefined, { detail }: PointRef) =>
+	detail == null ? undefined : point?.details?.[detail];
 
 function matching(column: string, label: ChartLabel, all: ChartLabel[]): Filter[] {
 	if (label.type === 'value') {
@@ -78,12 +91,19 @@ const readable = (value: string) => value.replace('T00:00:00', '').replace('T', 
 
 /** “Rome, Jan 2024” */
 export function describePoint(
-	{ axis, points, series, seriesAxis }: ChartData,
+	spec: ChartSpec,
+	{ axis, points, series, seriesAxis, detailAxis }: ChartData,
 	ref: PointRef
 ): string {
-	const labels = [formatLabel(points[ref.point]?.x ?? { type: 'other' }, axis)];
+	const point = points[ref.point];
+	const detail = detailOf(point, ref);
 	const category = ref.series === null ? undefined : series[ref.series];
-	if (category) labels.unshift(formatLabel(category, seriesAxis));
+	const labels: string[] = [];
+	if (category) labels.push(formatLabel(category, seriesAxis));
+	if (detail) labels.push(formatLabel(detail.x, detailAxis));
+	// The name of a month already has its year.
+	if (!detail || spec.detail !== spec.x)
+		labels.push(formatLabel(point?.x ?? { type: 'other' }, axis));
 	return labels.join(', ');
 }
 

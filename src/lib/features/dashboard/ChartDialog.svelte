@@ -38,6 +38,8 @@
 		aggregate: 'count',
 		y: null,
 		category: null,
+		detail: null,
+		detailGrain: null,
 		categoryGrain: null,
 		across: null,
 		totals: false,
