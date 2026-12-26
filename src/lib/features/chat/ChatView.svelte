@@ -65,7 +65,7 @@
 	{#if conversation.turns.length > 0}
 		<div
 			bind:this={scroller}
-			class="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-1"
+			class="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-3"
 			role="log"
 			aria-label="Conversation"
 			data-selectable

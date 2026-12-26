@@ -93,7 +93,7 @@ export class Conversation {
 		if (question === '') return;
 		await ai.help(async () => {
 			const earlier = this.turns
-				.flatMap(({ text, reply }) => (reply ? [{ text, action: reply.action }] : []))
+				.flatMap(({ reply }) => (reply ? [reply.question] : []))
 				.slice(-EARLIER);
 			const turn = new Turn(question);
 			this.turns = [...this.turns, turn];

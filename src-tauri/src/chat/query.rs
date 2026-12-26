@@ -135,7 +135,7 @@ impl Queries<'_> {
         let by_time = matches!(sort, Sort::Newest | Sort::Oldest);
         let money = self.limit_money(of, money, &mut filters);
         let column = if by_time { self.profile.dates.as_deref() } else { of };
-        let Some(column) = column.or_else(|| self.profile.dates.as_deref()) else {
+        let Some(column) = column.or(self.profile.dates.as_deref()) else {
             return Ok(Outcome::Text { text: "The table has nothing to sort its rows by.".into() });
         };
         let name = quote(column);

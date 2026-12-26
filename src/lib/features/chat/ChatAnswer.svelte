@@ -60,7 +60,8 @@
 {/if}
 {#if outcome?.type === 'values'}
 	{const [single] = $derived(outcome.groups)}
-	{#if outcome.per === null}
+	{#if outcome.per === null || (outcome.groups.length === 1 && outcome.hidden === 0)}
+		{#if outcome.per !== null && single}<p>{groupLabel(outcome, single.label)}</p>{/if}
 		<p class="text-2xl leading-tight font-semibold tracking-tight tabular-nums">
 			{single?.value == null ? 'No rows' : formatValue(single.value)}
 		</p>

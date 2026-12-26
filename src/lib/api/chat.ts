@@ -10,16 +10,16 @@ export interface ChatRequest {
 	text: string;
 	/** The dates that a period is about. The first column with dates if missing. */
 	dateColumn: string | null;
-	/** What came before, oldest first, so that “and in 2024?” makes sense. */
-	earlier: { text: string; action: string }[];
+	/** The questions before, oldest first and as in `ChatReply`, so that “and in 2024?” makes sense. */
+	earlier: string[];
 }
 
 /** What is being done for an answer, in this order. */
 export type ChatStep = 'readTable' | 'prepareModel' | 'understand' | 'query';
 
 export interface ChatReply {
-	/** What the model picked. Only of use for the next question. */
-	action: string;
+	/** The question that was answered. It is longer if the user left something out. */
+	question: string;
 	outcome: ChatOutcome;
 }
 

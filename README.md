@@ -250,6 +250,8 @@ from a small model runs often but is wrong too often, and nobody would notice.
 - `chat/query.rs` turns the action into one aggregating query with the filters that charts use
   (`core/filters.rs`). Only a few numbers or rows leave DuckDB. If a name is not in the table, it looks
   for similar ones instead of answering with zero.
+- A question after others is first completed by the model, so that “and in 2025?” becomes a question of its
+  own (`completion`). The steps show the result.
 - Numbers in an answer come from DuckDB and never from the model. The interface always shows which rows
   count, and the steps and the SQL on request (`ChatSteps`).
 - In columns with amounts below zero, those are payments. “Spent” means only them, shown as a positive number.

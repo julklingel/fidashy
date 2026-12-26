@@ -26,7 +26,7 @@ const answer = (reply: ChatReply | null) =>
 		}
 	);
 
-const text = (text: string): ChatReply => ({ action: text, outcome: { type: 'text', text } });
+const text = (text: string): ChatReply => ({ question: text, outcome: { type: 'text', text } });
 
 beforeEach(() => void vi.clearAllMocks());
 
@@ -34,11 +34,11 @@ it('sends the last questions along, but only those with an answer', async () => 
 	const conversation = new Conversation();
 	for (const reply of [text('a'), null, text('b'), text('c'), text('d'), text('e')]) {
 		answer(reply);
-		await conversation.ask(` ${reply?.action} `, source, 1, ai, host);
+		await conversation.ask(` ${reply?.question} `, source, 1, ai, host);
 	}
 	const [request] = ask.mock.lastCall as [ChatRequest];
 	expect(request.text).toBe('e');
-	expect(request.earlier).toEqual(['b', 'c', 'd'].map((text) => ({ text, action: text })));
+	expect(request.earlier).toEqual(['b', 'c', 'd']);
 	expect(conversation.turns[1]?.reply).toBeNull();
 	expect(conversation.running).toBe(false);
 	expect(conversation.turns[0]?.steps.map(({ name }) => name)).toEqual(['readTable', 'query']);
@@ -49,7 +49,7 @@ it('sends the last questions along, but only those with an answer', async () => 
 
 it('changes the dashboard, and undoes it', async () => {
 	const conversation = new Conversation();
-	answer({ action: '', outcome: { type: 'setPeriod', period: '2025' } });
+	answer({ question: '', outcome: { type: 'setPeriod', period: '2025' } });
 	await conversation.ask('only 2025', source, 1, ai, host);
 	expect(host.setPeriod).toHaveBeenCalledWith('2025');
 	const [turn] = conversation.turns;

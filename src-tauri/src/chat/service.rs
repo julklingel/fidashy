@@ -19,17 +19,29 @@ pub fn answer(
     writer: &mut dyn Reader,
     on_step: &dyn Fn(Step),
 ) -> AppResult<Reply> {
-    let question = action::question(request)?;
+    let mut question = action::check(&request.text)?.to_string();
     writer.remember(&action::background(profile, today))?;
     on_step(Step::Understand);
-    let mut text = String::new();
-    writer
-        .write(&question, &action::grammar(profile, request), &mut |piece| text.push_str(piece))?;
+    if let Some(completion) = action::completion(request) {
+        let completed = write(writer, &completion, action::COMPLETION_GRAMMAR)?;
+        // Some models repeat what the line starts with.
+        let completed = completed.rsplit(" = ").next().unwrap_or_default().trim();
+        if !completed.is_empty() {
+            question = completed.to_string();
+        }
+    }
+    let text = write(writer, &action::question(&question), &action::grammar(profile, &question))?;
     let mut action = action::read(&text)?;
-    action::keep_founded(&mut action, request)?;
+    action::keep_founded(&mut action, &question)?;
     on_step(Step::Query);
     let outcome = carry_out(&Queries { connection, profile }, &action)?;
-    Ok(Reply { action: action::write(&action), outcome })
+    Ok(Reply { question, outcome })
+}
+
+fn write(writer: &mut dyn Reader, request: &str, grammar: &str) -> AppResult<String> {
+    let mut text = String::new();
+    writer.write(request, grammar, &mut |piece| text.push_str(piece))?;
+    Ok(text)
 }
 
 fn carry_out(queries: &Queries, action: &Action) -> AppResult<Outcome> {
@@ -72,7 +84,7 @@ mod tests {
 
     use super::*;
     use crate::ai::{self, Writer};
-    use crate::chat::model::{Money, Rows, Turn, Values};
+    use crate::chat::model::{Money, Rows, Values};
     use crate::core::error::AppError;
     use crate::core::filters::{Filter, Operator};
     use crate::core::{AppState, testing};
@@ -129,7 +141,11 @@ mod tests {
             on_text: &mut dyn FnMut(&str),
         ) -> AppResult<()> {
             self.read.borrow_mut().extend([request.to_string(), grammar.to_string()]);
-            self.action.split_inclusive(',').for_each(on_text);
+            if grammar == action::COMPLETION_GRAMMAR {
+                on_text("How much in 2023? ");
+            } else {
+                self.action.split_inclusive(',').for_each(on_text);
+            }
             Ok(())
         }
     }
@@ -294,16 +310,17 @@ mod tests {
         let read = RefCell::default();
         let mut fake = Fake { action: r#"{"do":"categorize"}"#, read: &read };
         let mut request = request("and in 2023?");
-        let turn = |text: &str| Turn { text: text.into(), action: "{}".into() };
-        request.earlier = ["one", "two", "three", "four"].map(turn).to_vec();
-        answer(&connection, &profile, &request, TODAY, &mut fake, &|_| {}).unwrap();
+        request.earlier = ["one", "two", "three", "four"].map(String::from).to_vec();
+        let reply = answer(&connection, &profile, &request, TODAY, &mut fake, &|_| {}).unwrap();
+        assert_eq!(reply.question, "How much in 2023?");
         let read = read.borrow();
-        let [background, question, grammar] = &read[..] else { panic!() };
+        let [background, completion, _, question, grammar] = &read[..] else { panic!() };
         assert!(background.contains(r#""Store": text, one of "Berlin", "Cologne", "Munich""#));
         assert!(background.contains("different values, such as \""));
         assert!(background.contains(r#""Amount": number, from -"#));
-        assert!(!question.contains("\none\n") && question.contains("two\n{}\nthree"));
-        assert!(question.ends_with("The request is:\nand in 2023?"));
+        assert!(completion.contains("requests:\n- two\n- three\n- four\n"));
+        assert!(completion.contains("\nfour / and in 2023? = "));
+        assert!(question.ends_with("The request is:\nHow much in 2023?"));
         assert!(grammar.contains(r#""\"month of Booking date\"""#));
     }
 
@@ -363,7 +380,7 @@ mod tests {
                 let start = std::time::Instant::now();
                 let reply = answer(&connection, &profile, &request(text), TODAY, writer, &|_| {})
                     .unwrap_or_else(|error| Reply {
-                        action: error.to_string(),
+                        question: error.to_string(),
                         outcome: Outcome::Categorize,
                     });
                 let shown = format!("{:?}", reply.outcome);
@@ -386,7 +403,7 @@ mod tests {
                     shown.starts_with(expected)
                 };
                 let mark = if is_right { "right" } else { "WRONG" };
-                println!("{mark} {:.1?} {text}\n    {}", start.elapsed(), reply.action);
+                println!("{mark} {:.1?} {text}\n    {shown:.300}", start.elapsed());
                 if !is_right {
                     wrong.push(*text);
                 }
@@ -394,5 +411,56 @@ mod tests {
         });
         // Some are hard for a small model.
         assert!(wrong.len() <= 3, "{wrong:#?}");
+    }
+
+    /// Like the one above, for questions that only make sense after another one.
+    #[test]
+    #[ignore = "needs the model"]
+    fn the_model_follows_a_conversation() {
+        let (state, _dir) = payments(100_000);
+        let connection = state.db.reader().unwrap();
+        let profile = Arc::new(Profile::read(&connection, "payments", None).unwrap());
+        let spent = |condition: &str| {
+            format!(r#"SELECT -sum("Amount") FROM payments WHERE "Amount" < 0 AND {condition}"#)
+        };
+        let questions = [
+            (
+                "How much money was spent on Bofrost in 2024?",
+                spent(r#""Payee" = 'Bofrost GmbH' AND year("Booking date") = 2024"#),
+            ),
+            ("And in 2025?", spent(r#""Payee" = 'Bofrost GmbH' AND year("Booking date") = 2025"#)),
+            ("What about Metro?", spent(r#""Payee" = 'Metro AG' AND year("Booking date") = 2025"#)),
+            (
+                "How many bookings are there in Munich?",
+                r#"SELECT count(*)::DOUBLE FROM payments WHERE "Store" = 'Munich'"#.into(),
+            ),
+            (
+                "und in Köln?",
+                r#"SELECT count(*)::DOUBLE FROM payments WHERE "Store" = 'Cologne'"#.into(),
+            ),
+        ];
+        let mut wrong = Vec::new();
+        ai::with_model(|writer| {
+            let mut request = request("");
+            for (text, expected) in &questions {
+                request.text = text.to_string();
+                let reply =
+                    answer(&connection, &profile, &request, TODAY, writer, &|_| {}).unwrap();
+                println!(
+                    "{text}\n    {} -> {:.300}",
+                    reply.question,
+                    format!("{:?}", reply.outcome)
+                );
+                let found = match &reply.outcome {
+                    Outcome::Values(values) => values.groups.first().and_then(|group| group.value),
+                    _ => None,
+                };
+                if !found.is_some_and(|found| (found - number(&state, expected)).abs() < 0.01) {
+                    wrong.push(*text);
+                }
+                request.earlier.push(reply.question);
+            }
+        });
+        assert!(wrong.len() <= 1, "{wrong:#?}");
     }
 }

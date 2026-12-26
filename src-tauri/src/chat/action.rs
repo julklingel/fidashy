@@ -146,9 +146,40 @@ pub fn background(profile: &Profile, today: &str) -> String {
     text
 }
 
+/// Asks for a question that needs no earlier ones, or returns nothing if there are none. A small
+/// model that works out the action for “and in 2025?” at once forgets half of what was said before.
+pub fn completion(request: &ChatRequest) -> Option<String> {
+    let skipped = request.earlier.len().saturating_sub(EARLIER);
+    let earlier = &request.earlier[skipped..];
+    if earlier.is_empty() {
+        return None;
+    }
+    let earlier: String = earlier.iter().map(|text| format!("- {text}\n")).collect();
+    Some(format!(
+        "\nThis is not about an action yet. People leave out what they said before. Write their \
+         last request in full, in its own language:\n\
+         How many bikes were sold in 2020? / and in 2021? = How many bikes were sold in 2021?\n\
+         How many bikes were sold in 2021? / what about cars = How many cars were sold in 2021?\n\
+         Wie viele Autos gab es in Rom? / und Bern? = Wie viele Autos gab es in Bern?\n\
+         How many cars were sold in 2021? / Who is the newest customer? = Who is the newest \
+         customer?\n\n\
+         Earlier requests:\n{earlier}\nThe last two requests:\n{} / {} = ",
+        request.earlier.last().map_or("", String::as_str),
+        request.text.trim()
+    ))
+}
+
+/// A single line of text.
+pub const COMPLETION_GRAMMAR: &str = r#"root ::= [^\x00-\x1F{}"\\]{1,300}"#;
+
 /// The part that is new with each question.
-pub fn question(request: &ChatRequest) -> AppResult<String> {
-    let text = request.text.trim();
+pub fn question(text: &str) -> String {
+    format!("\nThe request is:\n{text}")
+}
+
+/// The question as it was typed, if it can be answered.
+pub fn check(text: &str) -> AppResult<&str> {
+    let text = text.trim();
     if text.is_empty() {
         return Err(AppError::invalid("Write a question first."));
     }
@@ -157,16 +188,7 @@ pub fn question(request: &ChatRequest) -> AppResult<String> {
             "A question can have at most {MAX_QUESTION_LENGTH} characters."
         )));
     }
-    let mut result = String::new();
-    let skipped = request.earlier.len().saturating_sub(EARLIER);
-    if skipped < request.earlier.len() {
-        result.push_str("\nEarlier requests, which the new one can refer to:\n");
-        for turn in &request.earlier[skipped..] {
-            result.push_str(&format!("{}\n{}\n", turn.text, turn.action));
-        }
-    }
-    result.push_str(&format!("\nThe request is:\n{text}"));
-    Ok(result)
+    Ok(text)
 }
 
 pub fn write(action: &Action) -> String {
@@ -293,33 +315,29 @@ fn examples(profile: &Profile) -> Vec<(String, Action)> {
     examples
 }
 
-/// Everything in the question that can stand for a condition: up to a few words in a row. Earlier
-/// questions count too, for “and in 2024?”.
-fn spans(request: &ChatRequest) -> Vec<String> {
-    let earlier = request.earlier.iter().rev().take(EARLIER).map(|turn| &turn.text);
+/// Everything in the question that can stand for a condition: up to a few words in a row.
+fn spans(question: &str) -> Vec<String> {
     let mut found = Vec::new();
     let mut seen = HashSet::new();
-    for text in std::iter::once(&request.text).chain(earlier) {
-        let words: Vec<_> = text.split_whitespace().take(MAX_SPAN_STARTS).collect();
-        for start in 0..words.len() {
-            for end in start + 1..=words.len().min(start + MAX_SPAN) {
-                let span = words[start..end].join(" ");
-                let span = span.trim_matches(|letter: char| !letter.is_alphanumeric());
-                let span = span.strip_suffix("'s").or(span.strip_suffix("’s")).unwrap_or(span);
-                if !span.is_empty() && seen.insert(span.to_string()) {
-                    found.push(span.to_string());
-                }
+    let words: Vec<_> = question.split_whitespace().take(MAX_SPAN_STARTS).collect();
+    for start in 0..words.len() {
+        for end in start + 1..=words.len().min(start + MAX_SPAN) {
+            let span = words[start..end].join(" ");
+            let span = span.trim_matches(|letter: char| !letter.is_alphanumeric());
+            let span = span.strip_suffix("'s").or(span.strip_suffix("’s")).unwrap_or(span);
+            if !span.is_empty() && seen.insert(span.to_string()) {
+                found.push(span.to_string());
             }
         }
     }
     if found.is_empty() {
-        found.push(request.text.clone());
+        found.push(question.to_string());
     }
     found
 }
 
 /// Limits what the model writes to actions that make sense for the table and the question.
-pub fn grammar(profile: &Profile, request: &ChatRequest) -> String {
+pub fn grammar(profile: &Profile, question: &str) -> String {
     let choice = |options: Vec<String>| format!("({})", options.join(" | "));
     // JSON text, as it is written by `write`.
     let json = |text: &str| literal(&serde_json::json!(text).to_string());
@@ -408,7 +426,7 @@ pub fn grammar(profile: &Profile, request: &ChatRequest) -> String {
         ),
         format!(
             "words ::= {}",
-            spans(request).iter().map(|span| json(span)).collect::<Vec<_>>().join(" | ")
+            spans(question).iter().map(|span| json(span)).collect::<Vec<_>>().join(" | ")
         ),
         r#"string ::= "\"" [^"\\\x00-\x1F]{1,300} "\"""#.into(),
         r#"number ::= "\"" "-"? [0-9]{1,15} ("." [0-9]{1,6})? "\"""#.into(),
@@ -487,18 +505,14 @@ fn rule(column: &Column, json: &impl Fn(&str) -> String) -> Option<String> {
 
 /// Removes what the question gives no reason for. Fails if nothing is left of a change, because an
 /// empty one would show all rows again.
-pub fn keep_founded(action: &mut Action, request: &ChatRequest) -> AppResult<()> {
+pub fn keep_founded(action: &mut Action, question: &str) -> AppResult<()> {
     let is_change = |action: &Action| match action {
         Action::SetDates { time } => time.period.is_some(),
         Action::SetFilters { filters } => !filters.is_empty(),
         _ => false,
     };
     let was_change = is_change(action);
-    let mut said = request.text.to_lowercase();
-    for turn in request.earlier.iter().rev().take(EARLIER) {
-        said.push('\n');
-        said.push_str(&turn.text.to_lowercase());
-    }
+    let said = question.to_lowercase();
     let (time, filters) = match action {
         Action::Calculate { time, filters, .. } | Action::List { time, filters, .. } => {
             (Some(time), Some(filters))

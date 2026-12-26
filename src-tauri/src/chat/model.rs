@@ -10,15 +10,8 @@ pub struct ChatRequest {
     pub text: String,
     /// The dates that a period is about. The first column with dates if missing.
     pub date_column: Option<String>,
-    /// What came before, oldest first, so that “and in 2024?” makes sense.
-    pub earlier: Vec<Turn>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct Turn {
-    pub text: String,
-    /// As in `Reply`.
-    pub action: String,
+    /// The questions before, oldest first and as in `Reply`, so that “and in 2024?” makes sense.
+    pub earlier: Vec<String>,
 }
 
 /// What is being done for an answer, in this order.
@@ -37,8 +30,8 @@ pub enum Step {
 
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Reply {
-    /// What the model picked. Only of use for the next question.
-    pub action: String,
+    /// The question that was answered. It is longer if the user left something out.
+    pub question: String,
     pub outcome: Outcome,
 }
 

@@ -67,6 +67,9 @@
 		</Trace.CollapsibleTrigger>
 		<Trace.CollapsibleContent class="flex flex-col gap-2">
 			{@render steps()}
+			{#if turn.reply && turn.reply.question !== turn.text}
+				<p>Understood as “{turn.reply.question}”</p>
+			{/if}
 			{#if source}
 				<p>
 					Rows that count: {describeRows(source.filters, table.columns)}. The query itself took
