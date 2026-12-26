@@ -3,15 +3,15 @@ import { messageOf, type DuplicateCheck } from '#lib/api/index.ts';
 /** What makes a row a duplicate: all columns that can be compared, or only chosen ones. */
 export type CompareBy = 'all' | 'chosen';
 
-/** The choice to leave out duplicate rows, and how many there are. */
-export class Duplicates {
+/** What makes a row a duplicate, whether to leave duplicates out, and what a check found. */
+export class Duplicates<Result = DuplicateCheck> {
 	skip = $state(false);
 	compareBy = $state<CompareBy>('all');
 	chosen = $state<string[]>([]);
 	/** The columns that can be compared. */
 	columns = $state.raw<string[]>([]);
 
-	result = $state.raw<DuplicateCheck | null>(null);
+	result = $state.raw<Result | null>(null);
 	checking = $state(false);
 	error = $state<string | null>(null);
 
@@ -22,10 +22,10 @@ export class Duplicates {
 		this.columns.length > 0 && (this.compareBy === 'all' || this.chosen.length > 0)
 	);
 
-	readonly #count: (compare?: string[]) => Promise<DuplicateCheck>;
+	readonly #count: (compare?: string[]) => Promise<Result>;
 	#request = 0;
 
-	constructor(count: (compare?: string[]) => Promise<DuplicateCheck>) {
+	constructor(count: (compare?: string[]) => Promise<Result>) {
 		this.#count = count;
 	}
 
@@ -38,17 +38,21 @@ export class Duplicates {
 
 	setCompareBy(compareBy: CompareBy) {
 		this.compareBy = compareBy;
-		this.#forget();
-		void this.check();
+		this.recheck();
 	}
 
 	setChosen(columns: string[]) {
 		this.chosen = columns;
+		this.recheck();
+	}
+
+	/** Checks again after something changed that matters for the result. */
+	recheck() {
 		this.#forget();
 		void this.check();
 	}
 
-	/** Counts the duplicates, unless that is already known or under way. */
+	/** Looks for duplicates, unless that is already known or under way. */
 	async check() {
 		if (this.result || this.checking || !this.possible) return;
 		const request = ++this.#request;

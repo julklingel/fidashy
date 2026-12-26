@@ -10,7 +10,7 @@ import {
 	type SharedValues,
 	type TableMatch
 } from '#lib/api/index.ts';
-import { Duplicates } from './duplicates.svelte.ts';
+import { Duplicates } from '#lib/features/duplicates/duplicates.svelte.ts';
 
 export type Destination = 'new' | 'append' | 'enrich';
 

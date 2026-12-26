@@ -7,9 +7,10 @@ use duckdb::Connection;
 
 use super::lists::{self, Label};
 use super::model::{AiProgress, CategoryList};
-use super::rows::{BY_AI, SKIPPED, Target, UNSURE, targets};
+use super::rows::{BY_AI, Target, UNSURE, targets};
 use crate::ai::{Example, Judge, Question, Task};
 use crate::core::AppState;
+use crate::core::categories::SKIPPED;
 use crate::core::columns::ColumnType;
 use crate::core::database::{TableColumn, literal, quote};
 use crate::core::error::{AppError, AppResult};

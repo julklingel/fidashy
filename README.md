@@ -63,6 +63,7 @@ Each feature is a module with the same parts:
 | `enrich`     | Appends all or only new rows to a table, or matches rows on a key                                            |
 | `filter`     | Checks filters and finds values to choose from                                                               |
 | `catalog`    | Lists, creates, renames, deletes and positions tables                                                        |
+| `clean`      | Finds and removes duplicate rows of a table                                                                  |
 | `structure`  | Deletes columns and changes their type                                                                       |
 | `calculate`  | Adds calculated columns and tries their formulas                                                             |
 | `link`       | Creates linked tables and changes their links                                                                |
@@ -191,6 +192,17 @@ a row.
   after a change to what the model reads, because a few words can make the results better or worse.
 - The download is the only network access. `ai/download.rs` has the address and the checksum of the
   file.
+
+### Duplicates
+
+- Files are checked with Polars before they are saved (`core/duplicates.rs`). Tables that exist already
+  are checked with SQL, so that their rows do not have to leave DuckDB (`clean/service.rs`). Both follow
+  the same rules: empty values are equal, and a row that is empty in all chosen columns is never a
+  duplicate.
+- Without chosen columns, neither the result columns of the categories nor calculated columns count. Of
+  rows that only differ there, the one that the user categorized stays.
+- `clean` writes the table anew without the duplicates, because deleting single rows would leave gaps in
+  the row ids. `browse` can page through a table without gaps much faster.
 
 ### Frontend: `src/lib`
 

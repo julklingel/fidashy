@@ -8,6 +8,8 @@ import type {
 	ColumnPlace,
 	Dataset,
 	DuplicateCheck,
+	DuplicateRows,
+	DuplicatesPlan,
 	EnrichOutcome,
 	EnrichPlan,
 	JoinCheck,
@@ -84,6 +86,13 @@ export const link = {
 	 * was stopped.
 	 */
 	suggest: (definition: LinkedTable) => call<ColumnMatch[] | null>('suggest_links', { definition })
+};
+
+export const clean = {
+	/** Shows what `removeDuplicates` would do. */
+	findDuplicates: (plan: DuplicatesPlan) => call<DuplicateRows>('find_duplicates', { plan }),
+	/** Returns the number of deleted rows. */
+	removeDuplicates: (plan: DuplicatesPlan) => call<number>('remove_duplicates', { plan })
 };
 
 export const structure = {
