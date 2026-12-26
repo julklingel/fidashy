@@ -177,6 +177,8 @@ a row.
 - After a choice, the interface asks for rows of the same and of similar kinds (`find_similar`) and
   changes the ones that the user ticks. Two kinds are similar if they share words, and rare words count
   more.
+- The user can choose any columns to check these rows by (`Setup.preview`). They have no influence on
+  which rows are similar. Until then, the preview shows the columns that describe a row.
 - Renaming a category updates the rows of all tables with that list and the filters that use it.
 - Changes of values call `catalog.valuesChanged()` instead of `catalog.refresh()`. Charts update as
   well, but the open table keeps its place.

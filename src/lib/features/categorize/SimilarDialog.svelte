@@ -2,9 +2,13 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
+	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
 	import { count } from '#lib/format.ts';
+	import { useCategories } from './categories.svelte.ts';
 	import type { CategoryEditing, Proposal } from './editing.svelte.ts';
 	import { selectionOf } from './selection.ts';
+	import { SimilarColumns } from './similar-columns.svelte.ts';
+	import SimilarColumnsMenu from './SimilarColumnsMenu.svelte';
 	import SimilarTable from './SimilarTable.svelte';
 
 	interface Props {
@@ -15,6 +19,26 @@
 	/** Offers to give similar rows the category that was just chosen. Mount it to open it. */
 	let { editing, proposal }: Props = $props();
 
+	const catalog = useCatalog();
+	const categories = useCategories();
+
+	const table = $derived(catalog.get(proposal.table));
+	/** The category has a column of its own already. */
+	const choices = $derived.by(() => {
+		if (!table) return [];
+		const results = categories.resultColumns(table);
+		return table.columns.filter(({ name }) => !results.has(name));
+	});
+	// A new proposal opens a new dialog.
+	// svelte-ignore state_referenced_locally
+	const preview = new SimilarColumns(proposal);
+	const columns = $derived(
+		preview.columns.map((name) => ({
+			name,
+			type: table?.columns.find((column) => column.name === name)?.type ?? ('text' as const)
+		}))
+	);
+
 	const unticked = new SvelteSet<number>();
 	const selection = $derived(selectionOf(proposal.groups, unticked));
 
@@ -24,7 +48,7 @@
 </script>
 
 <Dialog.Root open onOpenChange={(open) => !open && close()}>
-	<Dialog.Content class="sm:max-w-3xl">
+	<Dialog.Content class="sm:max-w-4xl">
 		<Dialog.Header>
 			<Dialog.Title>Also put these rows in “{proposal.label}”?</Dialog.Title>
 			<Dialog.Description>
@@ -35,7 +59,14 @@
 				for new rows as well.
 			</Dialog.Description>
 		</Dialog.Header>
-		<SimilarTable columns={proposal.columns} groups={proposal.groups} {unticked} />
+		<div class="flex min-w-0 flex-col gap-2">
+			<SimilarColumnsMenu
+				{choices}
+				chosen={preview.wanted}
+				onchange={(names) => preview.choose(names)}
+			/>
+			<SimilarTable {columns} groups={preview.groups} {unticked} />
+		</div>
 		<Dialog.Footer>
 			<Button variant="outline" disabled={editing.busy} onclick={close}>Only the one row</Button>
 			<Button

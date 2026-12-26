@@ -1,5 +1,7 @@
 //! Categories of rows. Whatever the user chose for a row is never changed by anything else.
 
+use std::collections::HashMap;
+
 use duckdb::{Connection, OptionalExt};
 
 use super::lists::{self, Label};
@@ -36,6 +38,8 @@ pub struct Target {
     pub identifying: Vec<TableColumn>,
     /// More columns for the AI model.
     pub context: Vec<TableColumn>,
+    /// The columns to show of similar rows.
+    preview: Vec<TableColumn>,
 }
 
 impl Target {
@@ -47,18 +51,18 @@ impl Target {
 
     pub fn new(connection: &Connection, setup: Setup) -> AppResult<Self> {
         let columns = database::table_columns(connection, &setup.table)?;
-        let find = |names: &[String]| {
+        let find = |names: &[String]| -> AppResult<Vec<_>> {
             names.iter().map(|name| database::find_column(&columns, name).cloned()).collect()
         };
-        let identifying: AppResult<_> = find(&setup.identifying);
-        let context: AppResult<_> = find(&setup.context);
+        let shown = if setup.preview.is_empty() { &setup.identifying } else { &setup.preview };
         Ok(Self {
             table: format!("main.{}", quote(&setup.table)),
             category: quote(&setup.category),
             subcategory: quote(&setup.subcategory),
             origin: quote(&setup.origin),
-            identifying: identifying?,
-            context: context?,
+            identifying: find(&setup.identifying)?,
+            context: find(&setup.context)?,
+            preview: find(shown)?,
             setup,
         })
     }
@@ -122,6 +126,15 @@ impl Target {
     pub fn recalculate(&self, connection: &Connection) -> AppResult<()> {
         let Setup { table, category, subcategory, origin, .. } = &self.setup;
         calculated::refresh(connection, table, &[category, subcategory, origin])
+    }
+
+    /// SQL for the values to show of a similar row, separated by commas.
+    fn shown_values(&self) -> String {
+        self.preview
+            .iter()
+            .map(|column| format!("CAST({} AS VARCHAR)", quote(&column.name)))
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 
     fn open(&self, connection: &Connection) -> AppResult<u64> {
@@ -295,7 +308,8 @@ pub fn find_similar(state: &AppState, place: &RowPlace, entry_id: &str) -> AppRe
     if !groups.is_empty() {
         show_rows(&connection, &target, &affected, &mut groups)?;
     }
-    Ok(SimilarRows { pattern: Some(own), columns: target.setup.identifying.clone(), groups })
+    let columns = target.preview.into_iter().map(|column| column.name).collect();
+    Ok(SimilarRows { pattern: Some(own), columns, groups })
 }
 
 /// Reads the first rows of each group that fit a condition.
@@ -306,17 +320,11 @@ fn show_rows(
     groups: &mut [SimilarGroup],
 ) -> AppResult<()> {
     let patterns: Vec<_> = groups.iter().map(|group| group.pattern.clone()).collect();
-    let values = target
-        .identifying
-        .iter()
-        .map(|column| format!("CAST({} AS VARCHAR)", quote(&column.name)))
-        .collect::<Vec<_>>()
-        .join(", ");
     // The kind is worked out once, so everything the outer query needs has to come from the inner.
     let sql = format!(
         "SELECT * FROM (
              SELECT {pattern} AS __fidashy_pattern, rowid AS __fidashy_row,
-                 nullif(concat_ws(' › ', {}, {}), '') AS __fidashy_current, {values}
+                 nullif(concat_ws(' › ', {}, {}), '') AS __fidashy_current, {}
              FROM {} WHERE {condition} AND {}
          )
          QUALIFY row_number() OVER (PARTITION BY __fidashy_pattern ORDER BY __fidashy_row)
@@ -324,15 +332,15 @@ fn show_rows(
          ORDER BY __fidashy_row",
         target.category,
         target.subcategory,
+        target.shown_values(),
         target.table,
         target.is_any_of(&patterns)?,
         pattern = target.pattern()?,
     );
     let mut statement = connection.prepare(&sql)?;
     let rows = statement.query_map([], |row| {
-        let values = (0..target.identifying.len())
-            .map(|index| row.get(index + 3))
-            .collect::<Result<_, _>>()?;
+        let values =
+            (0..target.preview.len()).map(|index| row.get(index + 3)).collect::<Result<_, _>>()?;
         Ok((row.get(0)?, SimilarRow { row: row.get(1)?, current: row.get(2)?, values }))
     })?;
     for row in rows {
@@ -342,6 +350,46 @@ fn show_rows(
         }
     }
     Ok(())
+}
+
+/// Remembers which columns to show of similar rows of a table, and returns their values for some rows
+/// in the order of these. Which rows are similar does not depend on it.
+pub fn show_columns(
+    state: &AppState,
+    table: &str,
+    columns: &[String],
+    rows: &[u64],
+) -> AppResult<Vec<Vec<Option<String>>>> {
+    if columns.is_empty() {
+        return Err(AppError::invalid("Choose at least one column."));
+    }
+    let mut connection = state.db.writer();
+    let transaction = connection.transaction()?;
+    let Target { setup, .. } = Target::find(&transaction, table)?;
+    let target = Target::new(&transaction, Setup { preview: columns.to_vec(), ..setup })?;
+    categories::save(&transaction, &target.setup)?;
+    let mut values = HashMap::new();
+    if !rows.is_empty() {
+        let ids = rows.iter().map(u64::to_string).collect::<Vec<_>>().join(", ");
+        let sql = format!(
+            "SELECT rowid, {} FROM {} WHERE rowid IN ({ids})",
+            target.shown_values(),
+            target.table
+        );
+        let mut statement = transaction.prepare(&sql)?;
+        let found = statement.query_map([], |row| {
+            let values = (0..columns.len()).map(|index| row.get(index + 1));
+            Ok((row.get::<_, u64>(0)?, values.collect::<Result<Vec<_>, _>>()?))
+        })?;
+        for row in found {
+            let (row, found) = row?;
+            values.insert(row, found);
+        }
+    }
+    transaction.commit()?;
+    // A row may be gone by now.
+    let empty = || vec![None; columns.len()];
+    Ok(rows.iter().map(|row| values.remove(row).unwrap_or_else(empty)).collect())
 }
 
 /// Gives all rows of some kinds a category and remembers it for rows to come. Rows for which the
@@ -663,6 +711,50 @@ mod tests {
         assign(&state, &at(0), Some("rent")).unwrap();
         let group = find_similar(&state, &at(0), "rent").unwrap().groups.remove(0);
         assert_eq!((group.row_count, group.rows.len(), group.rows[0].row), (500, MAX_ROWS, 1));
+    }
+
+    #[test]
+    fn any_column_can_be_shown_of_similar_rows() {
+        let (state, _dir) = setup(&["Allianz 1001", "Allianz 1002", "Allianz 1003"]);
+        execute(
+            &state,
+            "ALTER TABLE t ADD COLUMN day DATE; ALTER TABLE t ADD COLUMN value DECIMAL(9, 2);
+             UPDATE t SET day = DATE '2024-01-01' + rowid::INTEGER, value = rowid * -1.5",
+        );
+        assign(&state, &at(0), Some("house")).unwrap();
+        let before = find_similar(&state, &at(0), "house").unwrap();
+        let text = |values: [&str; 2]| values.map(|value| Some(value.to_string())).to_vec();
+        let show = |columns: &[&str], rows: &[u64]| {
+            let columns: Vec<_> = columns.iter().map(|name| name.to_string()).collect();
+            show_columns(&state, "t", &columns, rows)
+        };
+        assert_eq!(
+            show(&["value", "day"], &[2, 9, 1]).unwrap(),
+            [text(["-3.00", "2024-01-03"]), vec![None, None], text(["-1.50", "2024-01-02"])]
+        );
+        assert!(show(&[], &[1]).is_err());
+        assert!(show(&["nope"], &[1]).is_err());
+
+        // It is remembered, also when the other columns change, and the same rows are similar.
+        let list_id = "costs".into();
+        let (identifying, context) = (vec!["pattern".into()], vec!["day".into()]);
+        let changed = Categorization { table: "t".into(), list_id, identifying, context };
+        lists::assign_to_table(&state, &changed).unwrap();
+        let after = find_similar(&state, &at(0), "house").unwrap();
+        assert_eq!(after.columns, ["value", "day"]);
+        assert_eq!(after.groups[0].rows[1].values, text(["-3.00", "2024-01-03"]));
+        let kinds = |found: &SimilarRows| -> Vec<_> {
+            let ids = |group: &SimilarGroup| group.rows.iter().map(|row| row.row).collect();
+            found.groups.iter().map(|group| (group.pattern.clone(), ids(group))).collect()
+        };
+        let similar: Vec<(String, Vec<u64>)> = kinds(&after);
+        assert_eq!(similar, kinds(&before));
+
+        // Without the chosen columns, the ones that describe the rows are back.
+        crate::structure::drop_column(&state, "t", "day").unwrap();
+        assert_eq!(find_similar(&state, &at(0), "house").unwrap().columns, ["value"]);
+        crate::structure::drop_column(&state, "t", "value").unwrap();
+        assert_eq!(find_similar(&state, &at(0), "house").unwrap().columns, ["pattern"]);
     }
 
     #[test]

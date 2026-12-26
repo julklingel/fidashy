@@ -75,7 +75,7 @@ export interface RunOutcome {
 export interface SimilarRows {
 	/** Identifies the kind of the row. Missing if nothing says what the row is about. */
 	pattern: string | null;
-	/** The columns that the values of the rows are from. */
+	/** The columns that the values of the rows are from. The user can choose others. */
 	columns: string[];
 	/** The kinds of rows with another category that the user did not choose, the row's own first. */
 	groups: SimilarGroup[];
@@ -125,6 +125,12 @@ export const categories = {
 		call<void>('assign_category', { place, entryId }),
 	findSimilar: (place: RowPlace, entryId: string) =>
 		call<SimilarRows>('find_similar_rows', { place, entryId }),
+	/**
+	 * Remembers which columns to show of similar rows. Returns their values for `rows`, in the same
+	 * order.
+	 */
+	showSimilarColumns: (table: string, columns: string[], rows: number[]) =>
+		call<Row[]>('show_similar_columns', { table, columns, rows }),
 	/** Leaves out the rows in `except`. Returns the number of rows that changed. */
 	assignSimilar: (table: string, entryId: string, patterns: string[], except: number[]) =>
 		call<number>('assign_similar_rows', { table, entryId, patterns, except }),

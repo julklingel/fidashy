@@ -31,6 +31,10 @@ pub struct Setup {
     pub identifying: Vec<String>,
     /// More columns that help the AI model, such as the amount.
     pub context: Vec<String>,
+    /// The columns to show of similar rows, or none for the identifying ones. The interface gets them
+    /// together with these rows.
+    #[serde(skip)]
+    pub preview: Vec<String>,
     /// The column with the category of a row. The next two belong to it.
     pub category: String,
     pub subcategory: String,
@@ -57,6 +61,7 @@ pub fn find(connection: &Connection, table: &str) -> AppResult<Option<Setup>> {
                     list_id: row.get(0)?,
                     identifying: Vec::new(),
                     context: Vec::new(),
+                    preview: Vec::new(),
                     category: row.get(1)?,
                     subcategory: row.get(2)?,
                     origin: row.get(3)?,
@@ -65,9 +70,11 @@ pub fn find(connection: &Connection, table: &str) -> AppResult<Option<Setup>> {
         )
         .optional()?;
     let Some(mut setup) = setup else { return Ok(None) };
-    for (name, columns) in
-        [("identifying_columns", &mut setup.identifying), ("context_columns", &mut setup.context)]
-    {
+    for (name, columns) in [
+        ("identifying_columns", &mut setup.identifying),
+        ("context_columns", &mut setup.context),
+        ("preview_columns", &mut setup.preview),
+    ] {
         *columns = connection
             .prepare(&format!(
                 "SELECT column_name FROM categories.{name} WHERE table_name = ? ORDER BY position"
@@ -96,9 +103,11 @@ pub fn save(connection: &Connection, setup: &Setup) -> AppResult<()> {
         "INSERT INTO categories.tables VALUES (?, ?, ?, ?, ?)",
         [&setup.table, &setup.list_id, &setup.category, &setup.subcategory, &setup.origin],
     )?;
-    for (name, columns) in
-        [("identifying_columns", &setup.identifying), ("context_columns", &setup.context)]
-    {
+    for (name, columns) in [
+        ("identifying_columns", &setup.identifying),
+        ("context_columns", &setup.context),
+        ("preview_columns", &setup.preview),
+    ] {
         let mut statement =
             connection.prepare(&format!("INSERT INTO categories.{name} VALUES (?, ?, ?)"))?;
         for (position, column) in columns.iter().enumerate() {
@@ -110,7 +119,7 @@ pub fn save(connection: &Connection, setup: &Setup) -> AppResult<()> {
 
 /// Forgets how a table is categorized. The list stays, so it can be used again.
 pub fn delete(connection: &Connection, table: &str) -> AppResult<()> {
-    for name in ["tables", "identifying_columns", "context_columns"] {
+    for name in ["tables", "identifying_columns", "context_columns", "preview_columns"] {
         connection
             .execute(&format!("DELETE FROM categories.{name} WHERE table_name = ?"), [table])?;
     }
@@ -125,10 +134,11 @@ pub fn table_renamed(connection: &Connection, from: &str, to: &str) -> AppResult
     Ok(())
 }
 
-/// Follows a column that says what a row is about. Results are never renamed.
+/// Follows a column that the setup uses. Results are never renamed.
 pub fn column_renamed(connection: &Connection, table: &str, from: &str, to: &str) -> AppResult<()> {
     let Some(mut setup) = find(connection, table)? else { return Ok(()) };
-    for name in setup.identifying.iter_mut().chain(&mut setup.context) {
+    let Setup { identifying, context, preview, .. } = &mut setup;
+    for name in identifying.iter_mut().chain(context).chain(preview) {
         if name == from {
             *name = to.to_string();
         }
@@ -147,6 +157,7 @@ pub fn sync(connection: &Connection, table: &str) -> AppResult<()> {
     }
     setup.identifying.retain(exists);
     setup.context.retain(exists);
+    setup.preview.retain(exists);
     save(connection, &setup)
 }
 
