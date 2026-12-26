@@ -157,6 +157,32 @@ export interface DuplicateCheck {
 	repeatedInDataset: number;
 }
 
+// clean
+
+/** Which of the rows that are the same stays. */
+export type KeptRow = 'first' | 'last';
+
+export interface DuplicatesPlan {
+	table: string;
+	/** Columns that decide whether two rows are the same. All but those with categories if missing. */
+	compare?: string[];
+	keep: KeptRow;
+}
+
+export interface DuplicateRows {
+	rows: number;
+	/** How many of them are deleted. */
+	removed: number;
+	/** The first few sets of rows that are the same. */
+	examples: DuplicateSet[];
+}
+
+export interface DuplicateSet {
+	removed: number;
+	/** The row that stays comes first, then a few of the others. */
+	rows: Row[];
+}
+
 // core/matching
 
 export interface KeyCandidate {
