@@ -13,8 +13,10 @@ use llama_cpp_2::model::LlamaModel;
 use llama_cpp_2::model::params::LlamaModelParams;
 use llama_cpp_2::sampling::LlamaSampler;
 use llama_cpp_2::token::LlamaToken;
+use llama_cpp_2::token::data::LlamaTokenData;
+use llama_cpp_2::token::data_array::LlamaTokenDataArray;
 
-use super::protocol::{Judge, Question, Request, Response, Writer};
+use super::protocol::{Judge, Question, Reader, Request, Response, Writer};
 use crate::core::error::{AppError, AppResult};
 
 /// The app starts itself with this argument and the path of the model.
@@ -75,13 +77,14 @@ fn run(path: &Path) -> std::io::Result<()> {
 fn serve(
     input: impl BufRead,
     mut output: impl Write,
-    mut model: impl Judge + Writer,
+    mut model: impl Judge + Reader,
 ) -> std::io::Result<()> {
     send(&mut output, &Response::Ready)?;
     for line in input.lines() {
         let response = match serde_json::from_str(&line?)? {
             Request::Options(options) => model.choose_from(&options).map(|()| Response::Ready),
             Request::Questions(questions) => model.ask(&questions).map(Response::Answers),
+            Request::Background(text) => model.remember(&text).map(|()| Response::Ready),
             Request::Write { request, grammar } => {
                 let mut sent = Ok(());
                 let result = model.write(&request, &grammar, &mut |text| {
@@ -114,8 +117,11 @@ struct ModelJudge<'a> {
     labels: Vec<(String, LlamaToken)>,
     /// Number of options, with “none of them”.
     options: usize,
-    /// Tokens that all questions share. They stay in the first sequence of the context.
+    /// Tokens that all questions share, or the background of all texts. They stay in the first
+    /// sequence of the context.
     shared: usize,
+    /// The text of the shared tokens, if they are a background.
+    background: Option<String>,
 }
 
 impl<'a> ModelJudge<'a> {
@@ -130,7 +136,8 @@ impl<'a> ModelJudge<'a> {
             .with_n_threads(threads as i32)
             .with_n_threads_batch(threads as i32);
         let context = model.new_context(backend, parameters).map_err(failure)?;
-        let mut judge = Self { model, context, labels: Vec::new(), options: 0, shared: 0 };
+        let mut judge =
+            Self { model, context, labels: Vec::new(), options: 0, shared: 0, background: None };
         judge.labels = judge.find_labels();
         Ok(judge)
     }
@@ -175,19 +182,39 @@ impl<'a> ModelJudge<'a> {
         tokens
     }
 
-    /// Starts over with a text in the first sequence of the context.
-    fn read(&mut self, tokens: &[LlamaToken]) -> AppResult<()> {
-        self.context.clear_kv_cache();
+    /// Reads a text into a sequence of the context, from the position `start`.
+    fn read(&mut self, tokens: &[LlamaToken], start: usize, sequence: i32) -> AppResult<()> {
         for (step, part) in tokens.chunks(STEP).enumerate() {
             let mut batch = LlamaBatch::new(STEP, 1);
             for (index, token) in part.iter().enumerate() {
                 let position = step * STEP + index;
                 let is_last = position + 1 == tokens.len();
-                batch.add(*token, position as i32, &[0], is_last).map_err(failure)?;
+                batch
+                    .add(*token, (start + position) as i32, &[sequence], is_last)
+                    .map_err(failure)?;
             }
             self.context.decode(&mut batch).map_err(failure)?;
         }
         Ok(())
+    }
+
+    /// The most likely token that the grammar allows. The same request then gets the same text.
+    fn next_token(&self, grammar: &mut LlamaSampler) -> LlamaToken {
+        // Checking every token takes about as long as the model itself, and the most likely one is
+        // mostly right.
+        let likely = self.context.token_data_array().sample_token_greedy();
+        let mut checked =
+            LlamaTokenDataArray::new(vec![LlamaTokenData::new(likely, 0.0, 0.0)], false);
+        grammar.apply(&mut checked);
+        let token = if checked.data[0].logit().is_finite() {
+            likely
+        } else {
+            let mut tokens = self.context.token_data_array();
+            grammar.apply(&mut tokens);
+            tokens.sample_token_greedy()
+        };
+        grammar.accept(token);
+        token
     }
 
     /// Reads questions that fit into the context together.
@@ -233,6 +260,7 @@ impl<'a> ModelJudge<'a> {
 impl Judge for ModelJudge<'_> {
     fn choose_from(&mut self, options: &[String]) -> AppResult<()> {
         self.options = 0;
+        self.background = None;
         if options.len() >= self.labels.len() {
             return Err(AppError::invalid("There are too many categories for the AI."));
         }
@@ -249,7 +277,8 @@ impl Judge for ModelJudge<'_> {
         if tokens.len() + 2 * MAX_QUESTION > CONTEXT {
             return Err(AppError::invalid("The categories are too long for the AI."));
         }
-        self.read(&tokens)?;
+        self.context.clear_kv_cache();
+        self.read(&tokens, 0, 0)?;
         self.shared = tokens.len();
         self.options = options.len() + 1;
         Ok(())
@@ -290,23 +319,28 @@ impl Writer for ModelJudge<'_> {
     ) -> AppResult<()> {
         // The options are gone from the context afterwards.
         self.options = 0;
-        let mut tokens = self.template(START);
+        let (start, sequence) = if self.background.is_some() { (self.shared, 1) } else { (0, 0) };
+        let mut tokens = if start == 0 { self.template(START) } else { Vec::new() };
         tokens.extend(self.plain(request));
         tokens.extend(self.template(ANSWER));
-        if tokens.len() + MAX_TEXT > CONTEXT {
+        let end = start + tokens.len();
+        if end + MAX_TEXT > CONTEXT {
             return Err(AppError::invalid("This is too much text for the AI."));
         }
-        self.read(&tokens)?;
-        let mut sampler = LlamaSampler::chain_simple([
-            LlamaSampler::grammar(self.model, grammar, "root").map_err(failure)?,
-            // The most likely word each time. The same table then gets the same text.
-            LlamaSampler::greedy(),
-        ]);
+        if start == 0 {
+            self.context.clear_kv_cache();
+        } else {
+            // The background itself stays as it is for the next text.
+            self.context.clear_kv_cache_seq(Some(1), None, None).map_err(failure)?;
+            self.context.copy_kv_cache_seq(0, 1, None, None).map_err(failure)?;
+        }
+        self.read(&tokens, start, sequence)?;
+        let mut grammar = LlamaSampler::grammar(self.model, grammar, "root").map_err(failure)?;
         let vocabulary = self.model.vocab();
         // A letter such as “ü” can be spread over two tokens.
         let mut bytes = Vec::new();
-        for position in tokens.len()..tokens.len() + MAX_TEXT {
-            let token = sampler.sample(&self.context, -1);
+        for position in end..end + MAX_TEXT {
+            let token = self.next_token(&mut grammar);
             if vocabulary.is_eog(token) {
                 break;
             }
@@ -316,9 +350,30 @@ impl Writer for ModelJudge<'_> {
                 bytes.clear();
             }
             let mut batch = LlamaBatch::new(1, 1);
-            batch.add(token, position as i32, &[0], true).map_err(failure)?;
+            batch.add(token, position as i32, &[sequence], true).map_err(failure)?;
             self.context.decode(&mut batch).map_err(failure)?;
         }
+        Ok(())
+    }
+}
+
+impl Reader for ModelJudge<'_> {
+    fn remember(&mut self, background: &str) -> AppResult<()> {
+        // Reading takes much longer than answering.
+        if self.background.as_deref() == Some(background) {
+            return Ok(());
+        }
+        self.options = 0;
+        self.background = None;
+        let mut tokens = self.template(START);
+        tokens.extend(self.plain(background));
+        if tokens.len() + 2 * MAX_TEXT > CONTEXT {
+            return Err(AppError::invalid("This is too much text for the AI."));
+        }
+        self.context.clear_kv_cache();
+        self.read(&tokens, 0, 0)?;
+        self.shared = tokens.len();
+        self.background = Some(background.into());
         Ok(())
     }
 }
@@ -336,7 +391,7 @@ fn failure(error: impl std::fmt::Display) -> AppError {
 
 /// Gives a test the real model, whose path is in `FIDASHY_MODEL`.
 #[cfg(test)]
-pub fn with_model<T>(test: impl FnOnce(&mut (dyn Writer + '_)) -> T) -> T {
+pub fn with_model<T>(test: impl FnOnce(&mut (dyn Reader + '_)) -> T) -> T {
     let path = std::env::var_os("FIDASHY_MODEL").expect("path of the model");
     let mut backend = LlamaBackend::init().unwrap();
     backend.void_logs();
@@ -382,6 +437,13 @@ mod tests {
         }
     }
 
+    impl Reader for Echo {
+        fn remember(&mut self, background: &str) -> AppResult<()> {
+            self.0 = vec![background.into()];
+            Ok(())
+        }
+    }
+
     #[test]
     fn answers_line_by_line_until_the_input_ends() {
         let question = |text: &str| Question {
@@ -392,6 +454,7 @@ mod tests {
             Request::Options(vec![]),
             Request::Options(vec!["a".into(), "b".into()]),
             Request::Questions(vec![question("b"), question("a")]),
+            Request::Background("z".into()),
             Request::Write { request: "x".into(), grammar: "y\n".into() },
         ]
         .iter()
@@ -406,6 +469,7 @@ mod tests {
                 r#"{"Failed":"empty"}"#,
                 r#""Ready""#,
                 r#"{"Answers":[[0.0,1.0],[1.0,0.0]]}"#,
+                r#""Ready""#,
                 r#"{"Text":"x"}"#,
                 r#"{"Text":"y\n"}"#,
                 r#""Ready""#

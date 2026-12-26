@@ -14,16 +14,17 @@ mod helper;
 mod model;
 mod protocol;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 pub use client::Helper;
 pub use helper::run_if_requested;
 #[cfg(test)]
 pub use helper::with_model;
-pub use protocol::{Example, Judge, Question, Writer};
+pub use protocol::{Example, Judge, Question, Reader, Writer};
 
 use crate::core::error::{AppError, AppResult};
 
@@ -33,13 +34,41 @@ pub struct Ai {
     folder: PathBuf,
     /// There is only one at a time, because the model takes the whole computer.
     task: Arc<Mutex<Option<Task>>>,
+    kept: Arc<Mutex<Option<Kept>>>,
 }
+
+/// Loading a model takes long, so a conversation keeps it for a while after each answer.
+struct Kept {
+    model: PathBuf,
+    helper: Helper,
+    process: Process,
+    since: Instant,
+}
+
+/// The process of a helper. It ends at once when this is dropped, not after its current answer.
+struct Process(Child);
+
+impl Process {
+    fn is_running(&mut self) -> bool {
+        matches!(self.0.try_wait(), Ok(None))
+    }
+}
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// How long the memory stays in use after the last answer.
+const KEEP: Duration = Duration::from_secs(5 * 60);
 
 /// Something that takes long and can be stopped: a download, or a run of the model.
 #[derive(Clone, Default)]
 pub struct Task {
     stopped: Arc<AtomicBool>,
-    helper: Arc<Mutex<Option<Child>>>,
+    helper: Arc<Mutex<Option<Process>>>,
 }
 
 impl Task {
@@ -52,22 +81,69 @@ impl Task {
         self.end_helper();
     }
 
-    /// The helper goes away with the task, and at once instead of after its current answer.
     fn end_helper(&self) {
-        if let Some(mut child) = lock(&self.helper).take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
+        drop(lock(&self.helper).take());
     }
 }
 
 impl Ai {
     pub fn new(folder: PathBuf) -> Self {
-        Self { folder, task: Arc::default() }
+        Self { folder, task: Arc::default(), kept: Arc::default() }
     }
 
     /// Runs a task, unless there is one already.
     pub fn run<T>(&self, work: impl FnOnce(&Task) -> AppResult<T>) -> AppResult<T> {
+        self.start(|task| {
+            // There may not be enough memory for two.
+            drop(lock(&self.kept).take());
+            work(task)
+        })
+    }
+
+    /// Like `run`, but the helper stays for a while, so that the next question gets a quick answer.
+    pub fn converse<T>(
+        &self,
+        work: impl FnOnce(&Task, &mut Helper) -> AppResult<T>,
+    ) -> AppResult<T> {
+        self.start(|task| {
+            let model = self.installed()?;
+            let mut helper = match self.take_kept(&model, task) {
+                Some(helper) => helper,
+                None => Helper::start(&model, task)?,
+            };
+            let result = work(task, &mut helper)?;
+            // It is gone if the task was stopped.
+            if let Some(process) = lock(&task.helper).take() {
+                self.keep(Kept { model, helper, process, since: Instant::now() });
+            }
+            Ok(result)
+        })
+    }
+
+    /// Hands the helper of the last conversation to a task, if it has the right model.
+    fn take_kept(&self, model: &Path, task: &Task) -> Option<Helper> {
+        let mut kept = lock(&self.kept).take()?;
+        if kept.model != model || !kept.process.is_running() {
+            return None;
+        }
+        *lock(&task.helper) = Some(kept.process);
+        Some(kept.helper)
+    }
+
+    fn keep(&self, kept: Kept) {
+        *lock(&self.kept) = Some(kept);
+        let place = self.kept.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(KEEP);
+            let mut kept = lock(&place);
+            // It may have been used again since.
+            if kept.as_ref().is_some_and(|kept| kept.since.elapsed() >= KEEP) {
+                kept.take();
+            }
+        });
+    }
+
+    fn start<T>(&self, work: impl FnOnce(&Task) -> AppResult<T>) -> AppResult<T> {
         let task = {
             let mut current = lock(&self.task);
             if current.is_some() {
@@ -80,6 +156,7 @@ impl Ai {
     }
 
     pub fn stop(&self) {
+        drop(lock(&self.kept).take());
         if let Some(task) = lock(&self.task).as_ref() {
             task.stop();
         }

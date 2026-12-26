@@ -5,11 +5,11 @@ use std::path::Path;
 use std::process::{ChildStdin, ChildStdout, Command, Stdio};
 
 use super::helper::ARGUMENT;
-use super::protocol::{Judge, Question, Request, Response, Writer};
-use super::{Task, lock};
+use super::protocol::{Judge, Question, Reader, Request, Response, Writer};
+use super::{Process, Task, lock};
 use crate::core::error::{AppError, AppResult};
 
-/// A running helper. It ends together with the task.
+/// A running helper. It ends together with the task, unless it is kept for the next one.
 pub struct Helper {
     requests: ChildStdin,
     responses: BufReader<ChildStdout>,
@@ -33,7 +33,7 @@ impl Helper {
         }
         let mut child = command.spawn()?;
         let pipes = child.stdin.take().zip(child.stdout.take());
-        *lock(&task.helper) = Some(child);
+        *lock(&task.helper) = Some(Process(child));
         let (requests, responses) = pipes.ok_or_else(gone)?;
         // The task may have been stopped before the helper could be ended with it.
         if task.is_stopped() {
@@ -97,6 +97,13 @@ impl Writer for Helper {
                 _ => return Err(gone()),
             }
         }
+    }
+}
+
+impl Reader for Helper {
+    fn remember(&mut self, background: &str) -> AppResult<()> {
+        self.send(&Request::Background(background.into()))?;
+        self.expect_ready()
     }
 }
 
