@@ -26,7 +26,9 @@ pub fn answer(
         let completed = write(writer, &completion, action::COMPLETION_GRAMMAR)?;
         // Some models repeat what the line starts with.
         let completed = completed.rsplit(" = ").next().unwrap_or_default().trim();
-        if !completed.is_empty() {
+        // A tiny model may write nonsense. It only has to put two requests together.
+        let last = request.earlier.last().map_or(0, String::len);
+        if !completed.is_empty() && completed.len() <= last + question.len() + 20 {
             question = completed.to_string();
         }
     }
@@ -398,7 +400,8 @@ mod tests {
                             .collect(),
                         _ => Vec::new(),
                     };
-                    found.iter().any(|value| (value - expected).abs() < 0.01)
+                    // A payment can be as high as an amount that was received.
+                    found.iter().any(|value| (value.abs() - expected.abs()).abs() < 0.01)
                 } else {
                     shown.starts_with(expected)
                 };

@@ -170,7 +170,7 @@ pub fn completion(request: &ChatRequest) -> Option<String> {
 }
 
 /// A single line of text.
-pub const COMPLETION_GRAMMAR: &str = r#"root ::= [^\x00-\x1F{}"\\]{1,300}"#;
+pub const COMPLETION_GRAMMAR: &str = r#"root ::= [^\x00-\x1F{}"\\`]{1,300}"#;
 
 /// The part that is new with each question.
 pub fn question(text: &str) -> String {

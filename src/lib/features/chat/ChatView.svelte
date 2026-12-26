@@ -33,6 +33,9 @@
 	const catalog = useCatalog();
 	const model = $derived(ai.status?.models.find(({ id }) => id === ai.status?.chosen));
 
+	/** Good enough to sort rows, but questions are harder. */
+	const isSmallest = $derived(model !== undefined && model === ai.status?.models[0]);
+
 	const ask = (text: string) =>
 		conversation.ask(text, { table: table.name, dateColumn }, catalog.version, ai, host);
 
@@ -102,6 +105,10 @@
 					{:else}
 						Ask about its data, or have the dates and filters of this dashboard changed. Everything
 						stays on this computer.
+						{#if isSmallest}
+							{model?.name} often misunderstands questions, so check which rows an answer is about, or
+							choose a larger model.
+						{/if}
 					{/if}
 				</Empty.Description>
 			</Empty.Header>

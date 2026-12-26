@@ -36,7 +36,7 @@ pub const MODELS: [Model<'static>; 4] = [
     Model {
         id: "qwen3.5-2b",
         name: "Qwen3.5-2B",
-        description: "For computers with little memory. Often wrong when it sorts rows.",
+        description: "For computers with little memory. Often wrong when it sorts rows or answers questions.",
         file: "Qwen3.5-2B-Q4_K_M.gguf",
         url: "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf",
         size: 1_280_835_840,
