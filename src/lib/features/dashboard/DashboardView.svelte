@@ -1,6 +1,7 @@
 <script lang="ts">
 	import ChartColumnIcon from '@lucide/svelte/icons/chart-column';
 	import PlusIcon from '@lucide/svelte/icons/plus';
+	import { onDestroy } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import { resolve } from '$app/paths';
 	import { messageOf, type Chart, type ChartContent, type Dashboard } from '#lib/api/index.ts';
@@ -17,15 +18,23 @@
 	import DashboardFilters from './DashboardFilters.svelte';
 	import DashboardMenu from './DashboardMenu.svelte';
 	import { Spotlight } from './spotlight.svelte.ts';
+	import { announceBoard, announceSpotlight, followSpotlight } from './sync.ts';
 
 	let { dashboard }: { dashboard: Dashboard } = $props();
 
 	const catalog = useCatalog();
 	// The page creates a new view for every dashboard, so the first value is the right one.
 	// svelte-ignore state_referenced_locally
-	const board = new Board(dashboard.id);
+	const { id } = dashboard;
+	const board = new Board(id, () => void announceBoard(id));
 	void board.load();
-	const spotlight = new Spotlight();
+	const spotlight = new Spotlight((state) => void announceSpotlight(id, state));
+	const unfollow = followSpotlight(id, spotlight);
+	onDestroy(() => {
+		// The pointer is no longer on any of these charts.
+		spotlight.leave();
+		unfollow();
+	});
 
 	let scroller = $state<HTMLElement>();
 	/** What the form is open for. */
@@ -114,6 +123,7 @@
 		>
 			{#snippet card(chart, drag, onmovekey)}
 				<ChartCard
+					dashboardId={id}
 					{chart}
 					filters={board.limitsOf(chart.spec, catalog.get(chart.spec.table))}
 					focus={spotlight.on(chart)}

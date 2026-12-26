@@ -14,8 +14,8 @@
 <ModeWatcher />
 <Toaster position="bottom-center" />
 
-{#if page.route.id === '/rows'}
-	<!-- A window of its own, see `openRowsWindow`. -->
+{#if page.route.id === '/rows' || page.route.id === '/chart'}
+	<!-- A window of its own, see `openWindow`. -->
 	{@render children()}
 {:else}
 	<MainWindow>{@render children()}</MainWindow>

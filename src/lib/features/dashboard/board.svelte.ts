@@ -27,7 +27,11 @@ export class Board {
 	loaded = $state(false);
 	error = $state<string | null>(null);
 
-	constructor(readonly dashboardId: string) {}
+	/** `onchange` hears about stored changes that affect what the charts show. */
+	constructor(
+		readonly dashboardId: string,
+		private readonly onchange: () => void = () => {}
+	) {}
 
 	async load() {
 		try {
@@ -72,6 +76,7 @@ export class Board {
 	async setSlice(changes: Partial<DateSlice>) {
 		this.slice = { ...this.slice, ...changes };
 		await dashboards.setDateSlice(this.dashboardId, this.slice);
+		this.onchange();
 	}
 
 	setDateColumn(table: string, column: string) {
@@ -89,6 +94,7 @@ export class Board {
 			return messageOf(cause);
 		}
 		this.filters = [...this.filters.filter((other) => other.table !== table), { table, filters }];
+		this.onchange();
 		return null;
 	}
 
@@ -102,6 +108,7 @@ export class Board {
 
 	async update(id: string, content: ChartContent) {
 		await charts.update(id, content);
+		this.onchange();
 		const before = this.charts.find((chart) => chart.id === id)?.spec.kind;
 		this.charts = this.charts.map((chart) => (chart.id === id ? { ...chart, ...content } : chart));
 		// A chart does not fit where a single number was, and the other way round.
@@ -114,6 +121,7 @@ export class Board {
 
 	async delete(id: string) {
 		await charts.delete(id);
+		this.onchange();
 		const places = remove(this.charts, id);
 		this.charts = this.charts.filter((chart) => chart.id !== id);
 		await this.arrange(places);

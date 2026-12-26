@@ -57,6 +57,16 @@ CREATE TABLE IF NOT EXISTS meta.column_layout (
     PRIMARY KEY (table_name, position)
 );
 
+-- The same for the windows with the rows behind a point of a chart. Without an entry, they look like
+-- the table view.
+CREATE TABLE IF NOT EXISTS meta.rows_layout (
+    table_name VARCHAR NOT NULL,
+    position INTEGER NOT NULL,
+    column_name VARCHAR NOT NULL,
+    hidden BOOLEAN NOT NULL,
+    PRIMARY KEY (table_name, position)
+);
+
 -- Where tables were when there was only one structure. `core/structures.rs` reads it once, and
 -- `structures.tables` has the positions since then.
 CREATE TABLE IF NOT EXISTS meta.table_positions (

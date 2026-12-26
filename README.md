@@ -123,8 +123,9 @@ differently can be lined up before they are linked.
   after a crash then. See `convert` in `core/convert.rs`.
 - Imports do not fill calculated columns, even if the file has a column with the same name.
 
-The order of columns in the table view and which ones are hidden (`core/layout.rs`) only affects that
-view. `Table.columns` always has all columns in stored order, which is also the order of the values in
+The order of columns on screen and which ones are hidden (`core/layout.rs`) only affects that place. The
+table view has one arrangement per table, and all windows with rows behind a chart share another. Those
+look like the table view until the user changes them. `Table.columns` always has all columns in stored order, which is also the order of the values in
 a row.
 
 ### Dashboards and charts
@@ -167,6 +168,11 @@ a row.
   In a matrix, headers and sums work like points.
 - A click keeps the point selected. `Spotlight` has the selections in the order of the clicks, and each
   one narrows the rows of those before it. They are not stored in the database.
+- A chart can also be open in a window of its own (`routes/chart`), where `ChartWindow` shows the same
+  chart as the card. `features/dashboard/sync.ts` keeps all windows of a dashboard in step: each has its
+  own `Spotlight` and sends every change of it to the others, so that they work without the dashboard
+  being open. Changes to charts, filters and dates are stored first, and the windows then read them
+  again. Only hovering and clicking are possible there, and everything else is changed on the dashboard.
 - `features/chart` draws a chart and has its form. `features/dashboard` only arranges cards, and
   `grid.ts` has the rules for that without any interface code.
 

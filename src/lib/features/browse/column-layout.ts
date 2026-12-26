@@ -40,6 +40,10 @@ export function moveColumn(places: ColumnPlace[], column: string, to: Direction)
 export const setHidden = (places: ColumnPlace[], columns: string[], hidden: boolean) =>
 	places.map((place) => (columns.includes(place.column) ? { ...place, hidden } : place));
 
+/** Shows only these columns, all of them where they were. */
+export const showOnly = (places: ColumnPlace[], columns: string[]) =>
+	places.map((place) => ({ ...place, hidden: !columns.includes(place.column) }));
+
 /** Puts a new column to the right of another one, or at the end. */
 export function insertColumn(
 	places: ColumnPlace[],

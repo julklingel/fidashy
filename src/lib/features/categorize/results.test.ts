@@ -30,6 +30,7 @@ const bank: Table = {
 		{ name: 'Categorized by', type: 'text' }
 	],
 	layout: [],
+	rowsLayout: [],
 	linked: null
 };
 const category = (id: string, name: string, subcategories: Category[] = []): Category => ({
