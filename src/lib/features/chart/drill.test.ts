@@ -19,6 +19,9 @@ const spec: ChartSpec = {
 	aggregate: 'count',
 	y: null,
 	category: null,
+	categoryGrain: null,
+	across: null,
+	totals: false,
 	filters: [],
 	columns: [],
 	summaries: []
@@ -29,7 +32,9 @@ const data = (points: Partial<ChartData['points'][0]>[], series = [value(null)])
 	series,
 	points: points.map((point) => ({ x: other, end: null, values: [1], ...point })),
 	hiddenValues: 0,
-	negativeValues: 0,
+	seriesAxis: { type: 'names' },
+	seriesEnds: [],
+	totals: null,
 	skippedRows: 0
 });
 
@@ -58,6 +63,21 @@ describe('pointFilters', () => {
 			filter('shop', 'notEquals', 'Rome')
 		]);
 	});
+});
+
+it('finds a period in the columns of a matrix', () => {
+	const months: ChartData = {
+		...data([{ x: value('Rome') }], [value('2024-01-01T00:00:00')]),
+		seriesAxis: { type: 'time', grain: 'month' },
+		seriesEnds: ['2024-02-01T00:00:00']
+	};
+	const byDay = { ...spec, kind: 'matrix' as const, category: 'day' };
+	expect(pointFilters(byDay, months, { point: 0, series: 0 })).toEqual([
+		filter('shop', 'equals', 'Rome'),
+		filter('day', 'atLeast', '2024-01-01'),
+		filter('day', 'lessThan', '2024-02-01')
+	]);
+	expect(describePoint(months, { point: 0, series: 0 })).toBe('Jan 2024, Rome');
 });
 
 it('names a point', () => {

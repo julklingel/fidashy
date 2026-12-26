@@ -18,7 +18,7 @@
 	data={plot.rows}
 	key="key"
 	label="label"
-	value="s0"
+	value="size"
 	c="color"
 	cRange={plot.rows.map((row) => row.color)}
 	props={{ pie: { sort: null }, arc: { stroke: 'var(--card)', strokeWidth: 2 } }}

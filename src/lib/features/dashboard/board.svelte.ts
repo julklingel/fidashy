@@ -5,10 +5,15 @@ import {
 	type Chart,
 	type ChartContent,
 	type ChartPlace,
+	type ChartSpec,
+	type DateSlice,
 	type Filter,
+	type Table,
 	type TableFilters
 } from '#lib/api/index.ts';
+import { periodFilter } from '#lib/features/chart/spec.ts';
 import { checkNew } from '#lib/features/filter/filters.ts';
+import { timeColumns } from '#lib/features/filter/periods.ts';
 import { changed, freePlace, remove, resize, sizesOf } from './grid.ts';
 
 const NONE: Filter[] = [];
@@ -18,6 +23,7 @@ export class Board {
 	charts = $state.raw<Chart[]>([]);
 	/** Filters for all charts that show a table. */
 	filters = $state.raw<TableFilters[]>([]);
+	slice = $state.raw<DateSlice>({ period: null, columns: [] });
 	loaded = $state(false);
 	error = $state<string | null>(null);
 
@@ -25,9 +31,10 @@ export class Board {
 
 	async load() {
 		try {
-			[this.charts, this.filters] = await Promise.all([
+			[this.charts, this.filters, this.slice] = await Promise.all([
 				charts.list(this.dashboardId),
-				dashboards.filters(this.dashboardId)
+				dashboards.filters(this.dashboardId),
+				dashboards.dateSlice(this.dashboardId)
 			]);
 			this.error = null;
 		} catch (error) {
@@ -39,6 +46,37 @@ export class Board {
 
 	filtersOf(table: string): Filter[] {
 		return this.filters.find((other) => other.table === table)?.filters ?? NONE;
+	}
+
+	/** The dates of a table that the date slice is about. Empty if it does not apply to the table. */
+	dateColumn(table: Table): string {
+		const columns = timeColumns(table);
+		const chosen = this.slice.columns.find((other) => other.table === table.name)?.column;
+		const isKnown = chosen === '' || columns.some(({ name }) => name === chosen);
+		return isKnown ? (chosen ?? '') : (columns[0]?.name ?? '');
+	}
+
+	/**
+	 * Everything that limits a chart from outside. A chart with a period of its own keeps it, so that
+	 * a card can still show the year before.
+	 */
+	limitsOf(spec: ChartSpec, table: Table | undefined): Filter[] {
+		const filters = this.filtersOf(spec.table);
+		const { period } = this.slice;
+		const column = table && this.dateColumn(table);
+		if (!period || !column || periodFilter(spec)) return filters;
+		return [...filters, { column, operator: 'during', values: [period] }];
+	}
+
+	/** Shows the change right away. */
+	async setSlice(changes: Partial<DateSlice>) {
+		this.slice = { ...this.slice, ...changes };
+		await dashboards.setDateSlice(this.dashboardId, this.slice);
+	}
+
+	setDateColumn(table: string, column: string) {
+		const others = this.slice.columns.filter((other) => other.table !== table);
+		return this.setSlice({ columns: [...others, { table, column }] });
 	}
 
 	/** Returns an error to show, or null. */

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import GripVerticalIcon from '@lucide/svelte/icons/grip-vertical';
 	import SigmaIcon from '@lucide/svelte/icons/sigma';
 	import type { Aggregate, ChartSpec, Column, ShownColumn, Table } from '#lib/api/index.ts';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.ts';
@@ -7,6 +8,9 @@
 	import { Toggle } from '#lib/components/ui/toggle/index.ts';
 	import { columnTypes } from '#lib/features/catalog/column-type.ts';
 	import ColumnTypeIcon from '#lib/features/catalog/ColumnTypeIcon.svelte';
+	import { dragInside } from '#lib/drag.ts';
+	import { cn } from '#lib/utils.ts';
+	import { moveItem, slide } from './reorder.ts';
 	import { aggregates, aggregatesOf, shownColumn } from './spec.ts';
 
 	interface Props {
@@ -22,18 +26,51 @@
 	const shown = $derived(new Map(spec.columns.map((column) => [column.name, column])));
 	const summaries = aggregatesOf('table');
 
-	/** Columns keep the order that they have in the table. */
-	function change(name: string, next: ShownColumn | null) {
-		onchange({
-			columns: table.columns.flatMap((column) => {
-				const kept = column.name === name ? next : shown.get(column.name);
-				return kept ? [kept] : [];
-			})
-		});
+	/** The chosen columns in their order, then the others as they are in the table. */
+	const listed = $derived([
+		...spec.columns.flatMap(
+			({ name }) => table.columns.find((column) => column.name === name) ?? []
+		),
+		...table.columns.filter(({ name }) => !shown.has(name))
+	]);
+
+	/** Height of a column in the list, with the gap below it. */
+	const STEP = 26;
+	let list = $state<HTMLElement>();
+	/** The column that is dragged, where it would land, and how far the pointer is. */
+	let drag = $state.raw<{ from: number; to: number; offset: number } | null>(null);
+
+	function dragTo(from: number, distance: number) {
+		const last = spec.columns.length - 1;
+		const offset = Math.min(Math.max(distance, -from * STEP), (last - from) * STEP);
+		drag = { from, to: from + Math.round(offset / STEP), offset };
 	}
 
+	const move = (from: number, to: number) =>
+		onchange({ columns: moveItem(spec.columns, from, to) });
+
+	function drop() {
+		if (drag && drag.to !== drag.from) move(drag.from, drag.to);
+		drag = null;
+	}
+
+	function moveByKey(event: KeyboardEvent, from: number) {
+		const step = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
+		if (step === 0) return;
+		event.preventDefault();
+		const to = from + step;
+		if (to >= 0 && to < spec.columns.length) move(from, to);
+	}
+
+	const change = (name: string, next: ShownColumn) =>
+		onchange({ columns: spec.columns.map((column) => (column.name === name ? next : column)) });
+
 	const show = (column: Column, isShown: boolean) =>
-		change(column.name, isShown ? shownColumn(column) : null);
+		onchange({
+			columns: isShown
+				? [...spec.columns, shownColumn(column)]
+				: spec.columns.filter(({ name }) => name !== column.name)
+		});
 
 	const summarize = (chosen: string[]) =>
 		onchange({ summaries: summaries.filter((name) => chosen.includes(name)) as Aggregate[] });
@@ -45,16 +82,48 @@
 	<div
 		role="group"
 		aria-label="Columns"
-		class="flex max-h-44 flex-col gap-0.5 overflow-y-auto rounded-md border p-1.5"
+		class="flex max-h-56 flex-col gap-0.5 overflow-y-auto rounded-md border p-1.5"
+		bind:this={list}
 	>
-		{#each table.columns as column, index (column.name)}
+		{#each listed as column, index (column.name)}
 			{const choice = $derived(shown.get(column.name))}
-			<Field.Field orientation="horizontal" class="min-h-6 gap-2 pl-0.5">
+			{const isDragged = $derived(!!drag && drag.from === index)}
+			<Field.Field
+				orientation="horizontal"
+				class={cn(
+					'h-6 shrink-0 gap-2 rounded-sm',
+					choice ? 'cursor-grab touch-none' : 'pl-5',
+					isDragged && 'relative z-10 cursor-grabbing bg-accent shadow-sm',
+					drag && !isDragged && 'transition-transform'
+				)}
+				style="transform: translateY({isDragged ? drag?.offset : slide(index, drag) * STEP}px)"
+				{@attach choice &&
+					dragInside(() => list, {
+						onstart: () => dragTo(index, 0),
+						onmove: (_, dy) => dragTo(index, dy),
+						onend: drop,
+						oncancel: () => (drag = null)
+					})}
+			>
+				{#if choice}
+					<!-- The arrow keys do what dragging does. -->
+					<button
+						type="button"
+						class="pointer-events-none -mr-1.5 rounded-sm text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+						aria-label="Move {column.name} with the arrow keys"
+						onkeydown={(event) => moveByKey(event, index)}
+					>
+						<GripVerticalIcon class="size-3.5" />
+					</button>
+				{/if}
 				<Checkbox
 					id="{id}-{index}"
 					bind:checked={() => !!choice, (checked) => show(column, checked)}
 				/>
-				<Field.Label for="{id}-{index}" class="min-w-0 flex-1 font-normal">
+				<Field.Label
+					for="{id}-{index}"
+					class={cn('min-w-0 flex-1 font-normal', choice && 'cursor-[inherit]')}
+				>
 					<ColumnTypeIcon type={column.type} />
 					<span class="truncate" title={column.name}>{column.name}</span>
 				</Field.Label>
@@ -77,6 +146,8 @@
 	</div>
 	{#if spec.columns.length === 0}
 		<Field.Error>Choose at least one column.</Field.Error>
+	{:else}
+		<Field.Description>Drag the columns to change their order.</Field.Description>
 	{/if}
 </Field.Field>
 

@@ -1,11 +1,11 @@
 import { call } from './client.ts';
-import type { Filter } from './filters.ts';
+import type { Filter, Period } from './filters.ts';
 
 /** Mirrors `core/charts.rs`, and the models of `dashboard` and `chart` in `src-tauri/src`. */
 
 export type ChartKind =
-	'bar' | 'horizontalBar' | 'line' | 'area' | 'pie' | 'radial' | 'card' | 'table';
-/** Only cards and tables can have a median. */
+	'bar' | 'horizontalBar' | 'line' | 'area' | 'pie' | 'radial' | 'card' | 'table' | 'matrix';
+/** Only cards, tables and matrices can have a median. */
 export type Aggregate = 'count' | 'sum' | 'average' | 'median' | 'min' | 'max';
 export type Grain =
 	'minute' | 'hour' | 'day' | 'week' | 'month' | 'quarter' | 'year' | 'decade' | 'century';
@@ -21,15 +21,30 @@ export interface ShownColumn {
 export interface ChartSpec {
 	kind: ChartKind;
 	table: string;
-	/** Column of the x axis, or of the slices of a pie. Empty for cards and tables. */
+	/**
+	 * Column of the x axis, of the slices of a pie, or of the rows of a matrix. Empty for tables, and
+	 * for cards that combine all rows at once.
+	 */
 	x: string;
 	/** How finely dates on the x axis are grouped. Fits the data if missing. */
 	grain: Grain | null;
 	aggregate: Aggregate;
 	/** Column that is aggregated. Only counting rows works without one. */
 	y: string | null;
-	/** Column that splits each x value, into the parts of a stacked bar or into several lines. */
+	/**
+	 * Column that splits each x value, into the parts of a stacked bar, into several lines, or into
+	 * the columns of a matrix.
+	 */
 	category: string | null;
+	/** How finely dates are grouped in the columns of a matrix. Fits the data if missing. */
+	categoryGrain: Grain | null;
+	/**
+	 * How a card combines the values that `aggregate` gives for each x value, like the average of the
+	 * totals per month.
+	 */
+	across: Aggregate | null;
+	/** Whether a matrix ends with totals. */
+	totals: boolean;
 	/** The chart only uses rows that fit all of them. */
 	filters: Filter[];
 	/** What a table shows, in this order. */
@@ -49,6 +64,17 @@ export interface Dashboard {
 export interface TableFilters {
 	table: string;
 	filters: Filter[];
+}
+
+/** Limits all charts of a dashboard to the same dates. */
+export interface DateSlice {
+	/** All dates if missing. */
+	period: Period | null;
+	/**
+	 * Which dates count, for tables where it is not the first column with dates. The column is empty
+	 * if the slice does not apply to the table.
+	 */
+	columns: { table: string; column: string }[];
 }
 
 /** Where a card is on the grid of its dashboard, in cells. */
@@ -93,8 +119,17 @@ export interface ChartPoint {
 	values: (number | null)[];
 }
 
+/** They cover all rows, also those of x values that did not fit. */
+export interface ChartTotals {
+	/** One per point. */
+	points: (number | null)[];
+	/** One per series. */
+	series: (number | null)[];
+	all: number | null;
+}
+
 /**
- * A card has a single point. A table has a point for each row at its end, named after the aggregate,
+ * A card has a single point, and a matrix a point for each row and a series for each column. A table has a point for each row at its end, named after the aggregate,
  * and a series for each column that is summarized.
  */
 export interface ChartData {
@@ -102,10 +137,14 @@ export interface ChartData {
 	/** The categories, or a single one if the chart has none. */
 	series: ChartLabel[];
 	points: ChartPoint[];
+	/** What the series of a matrix are. Always names for other charts. */
+	seriesAxis: ChartAxis;
+	/** Where each series ends, if it covers a range or a period. */
+	seriesEnds: (string | null)[];
+	/** Only for a matrix that has them. */
+	totals: ChartTotals | null;
 	/** Values of the x axis that did not fit. */
 	hiddenValues: number;
-	/** Slices and rings that cannot be shown, because they are below zero. */
-	negativeValues: number;
 	/** Rows without a usable date or number for the x axis. */
 	skippedRows: number;
 }
@@ -117,7 +156,10 @@ export const dashboards = {
 	delete: (id: string) => call<void>('delete_dashboard', { id }),
 	filters: (dashboardId: string) => call<TableFilters[]>('list_dashboard_filters', { dashboardId }),
 	setFilters: (dashboardId: string, table: string, filters: Filter[]) =>
-		call<void>('set_dashboard_filters', { dashboardId, table, filters })
+		call<void>('set_dashboard_filters', { dashboardId, table, filters }),
+	dateSlice: (dashboardId: string) => call<DateSlice>('dashboard_date_slice', { dashboardId }),
+	setDateSlice: (dashboardId: string, slice: DateSlice) =>
+		call<void>('set_dashboard_date_slice', { dashboardId, slice })
 };
 
 export const charts = {

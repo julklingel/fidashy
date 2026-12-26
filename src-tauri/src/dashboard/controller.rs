@@ -1,6 +1,6 @@
 use tauri::State;
 
-use super::model::{Chart, ChartContent, ChartPlace, Dashboard, Place, TableFilters};
+use super::model::{Chart, ChartContent, ChartPlace, Dashboard, DateSlice, Place, TableFilters};
 use super::service;
 use crate::core::filters::Filter;
 use crate::core::{AppState, error::AppResult, run_blocking};
@@ -53,6 +53,26 @@ pub async fn set_dashboard_filters(
 ) -> AppResult<()> {
     let state = state.inner().clone();
     run_blocking(move || service::set_filters(&state, &dashboard_id, &table, &filters)).await
+}
+
+#[tauri::command]
+pub async fn dashboard_date_slice(
+    state: State<'_, AppState>,
+    dashboard_id: String,
+) -> AppResult<DateSlice> {
+    let state = state.inner().clone();
+    run_blocking(move || service::date_slice(&state, &dashboard_id)).await
+}
+
+/// Limits all charts of a dashboard to a period.
+#[tauri::command]
+pub async fn set_dashboard_date_slice(
+    state: State<'_, AppState>,
+    dashboard_id: String,
+    slice: DateSlice,
+) -> AppResult<()> {
+    let state = state.inner().clone();
+    run_blocking(move || service::set_date_slice(&state, &dashboard_id, &slice)).await
 }
 
 #[tauri::command]

@@ -18,14 +18,14 @@
 	interface Props {
 		/** The chart to edit. A new one starts without. */
 		content?: ChartContent;
-		/** Filters of the dashboard for a table. */
-		filtersOf: (table: string) => Filter[];
+		/** Filters of the dashboard for a chart. */
+		limitsOf: (spec: ChartSpec) => Filter[];
 		onsave: (content: ChartContent) => Promise<unknown>;
 		onclose: () => void;
 	}
 
 	/** Creates or edits a chart, with a preview. Mount it to open it. */
-	let { content, filtersOf, onsave, onclose }: Props = $props();
+	let { content, limitsOf, onsave, onclose }: Props = $props();
 
 	const id = $props.id();
 	const catalog = useCatalog();
@@ -38,6 +38,9 @@
 		aggregate: 'count',
 		y: null,
 		category: null,
+		categoryGrain: null,
+		across: null,
+		totals: false,
 		filters: [],
 		columns: [],
 		summaries: []
@@ -59,7 +62,7 @@
 	let error = $state<string | null>(null);
 	let saving = $state(false);
 
-	const dashboardFilters = $derived(filtersOf(spec.table));
+	const dashboardFilters = $derived(limitsOf(spec));
 	const isComplete = $derived(problems(spec, catalog.get(spec.table)).size === 0);
 
 	async function save(event: SubmitEvent) {
@@ -111,7 +114,7 @@
 							</div>
 							{#if dashboardFilters.length > 0}
 								<p class="text-center text-xs text-muted-foreground">
-									The filters of the dashboard apply as well.
+									The dates and filters of the dashboard apply as well.
 								</p>
 							{/if}
 						</div>

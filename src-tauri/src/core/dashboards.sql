@@ -7,7 +7,9 @@ CREATE SCHEMA IF NOT EXISTS dashboards;
 
 CREATE TABLE IF NOT EXISTS dashboards.dashboards (
     id VARCHAR PRIMARY KEY,
-    name VARCHAR NOT NULL
+    name VARCHAR NOT NULL,
+    -- Limits all charts with dates, as in `core/periods.rs`.
+    period VARCHAR
 );
 
 CREATE TABLE IF NOT EXISTS dashboards.charts (
@@ -18,7 +20,7 @@ CREATE TABLE IF NOT EXISTS dashboards.charts (
     kind VARCHAR NOT NULL,
     -- The table may be missing. The chart then says so until it is connected again.
     table_name VARCHAR NOT NULL,
-    -- Empty for cards and tables.
+    -- Empty for tables and most cards.
     x_column VARCHAR NOT NULL,
     grain VARCHAR,
     aggregate VARCHAR NOT NULL,
@@ -33,7 +35,12 @@ CREATE TABLE IF NOT EXISTS dashboards.charts (
     filters VARCHAR DEFAULT '[]',
     -- What a table shows: its columns, and the kinds of rows at its end. JSON as well.
     columns VARCHAR DEFAULT '[]',
-    summaries VARCHAR DEFAULT '[]'
+    summaries VARCHAR DEFAULT '[]',
+    category_grain VARCHAR,
+    -- How a card combines the values of its x column.
+    across VARCHAR,
+    -- Whether a matrix ends with totals.
+    totals BOOLEAN DEFAULT false
 );
 
 -- Filters for all charts of a dashboard that show the table. There is at most one row for each
@@ -45,9 +52,25 @@ CREATE TABLE IF NOT EXISTS dashboards.table_filters (
     filters VARCHAR NOT NULL
 );
 
+-- Which dates of a table the period of a dashboard is about, if it is not the first column with
+-- dates. Empty if the period does not apply to the table.
+CREATE TABLE IF NOT EXISTS dashboards.date_columns (
+    dashboard_id VARCHAR NOT NULL,
+    table_name VARCHAR NOT NULL,
+    column_name VARCHAR NOT NULL
+);
+
 -- For files from before charts had filters.
 ALTER TABLE dashboards.charts ADD COLUMN IF NOT EXISTS filters VARCHAR DEFAULT '[]';
 
 -- For files from before there were tables on dashboards.
 ALTER TABLE dashboards.charts ADD COLUMN IF NOT EXISTS columns VARCHAR DEFAULT '[]';
 ALTER TABLE dashboards.charts ADD COLUMN IF NOT EXISTS summaries VARCHAR DEFAULT '[]';
+
+-- For files from before there were matrices.
+ALTER TABLE dashboards.charts ADD COLUMN IF NOT EXISTS category_grain VARCHAR;
+ALTER TABLE dashboards.charts ADD COLUMN IF NOT EXISTS across VARCHAR;
+ALTER TABLE dashboards.charts ADD COLUMN IF NOT EXISTS totals BOOLEAN DEFAULT false;
+
+-- For files from before dashboards had a period.
+ALTER TABLE dashboards.dashboards ADD COLUMN IF NOT EXISTS period VARCHAR;

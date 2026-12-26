@@ -2,9 +2,9 @@ use std::collections::HashMap;
 
 use duckdb::Connection;
 
-use super::axis::{Axis, MAX_PARTS, name_key};
+use super::axis::{Axis, Limits, MAX_PARTS, name_key};
 use super::model::{AxisKind, ChartData, Label, Point};
-use super::totals;
+use super::{card, matrix, totals};
 use crate::core::AppState;
 use crate::core::charts::{Aggregate, ChartKind, ChartSpec};
 use crate::core::columns::ColumnType;
@@ -18,11 +18,17 @@ pub fn data(state: &AppState, spec: &ChartSpec) -> AppResult<ChartData> {
     connection.execute_batch("BEGIN TRANSACTION READ ONLY")?;
     let columns = database::table_columns(&connection, &spec.table)?;
     let rows = filtered_rows(spec, &columns)?;
-    if matches!(spec.kind, ChartKind::Card | ChartKind::Table) {
-        return totals::read(&connection, spec, &rows, &columns);
+    match spec.kind {
+        ChartKind::Card => return card::read(&connection, spec, &rows, &columns),
+        ChartKind::Table => return totals::read(&connection, spec, &rows, &columns),
+        ChartKind::Matrix => return matrix::read(&connection, spec, &rows, &columns),
+        _ => {}
     }
     let measure = Measure::of(spec, &columns)?;
-    let axis = Axis::of(&connection, spec, &rows, find_column(&columns, &spec.x)?)?;
+    let axis = {
+        let column = find_column(&columns, &spec.x)?;
+        Axis::of(&connection, Limits::of(spec.kind), spec.grain, &rows, column)?
+    };
     // Slices and rings are categories already.
     let category = match &spec.category {
         Some(name) if !spec.kind.is_round() => Some(find_column(&columns, name)?),
@@ -60,7 +66,7 @@ impl Measure {
             ));
         }
         if aggregate == Aggregate::Median {
-            return Err(AppError::invalid("Only cards and tables can show a median."));
+            return Err(AppError::invalid("Only cards, tables and matrices can show a median."));
         }
         Ok(Self { aggregate, value: number(spec.y.as_deref(), columns)? })
     }
@@ -119,7 +125,6 @@ struct Groups {
     /// In the order of the axis: names by size, everything else by value.
     groups: Vec<Group>,
     places: u64,
-    negative: u64,
 }
 
 impl Groups {
@@ -135,6 +140,8 @@ impl Groups {
     ) -> AppResult<Self> {
         let is_pie = spec.kind == ChartKind::Pie;
         let order = match axis.kind {
+            // A large loss matters as much as a large gain.
+            _ if spec.kind.is_round() => "abs(value) DESC NULLS LAST, place",
             AxisKind::Names => "value DESC NULLS LAST, place",
             _ => "place",
         };
@@ -164,8 +171,7 @@ impl Groups {
                  CASE WHEN p.rank <= {max_places} THEN CAST(any_value(p.place) AS VARCHAR) END,
                  least(s.rank, {MAX_PARTS} + 1) AS series_rank,
                  CASE WHEN s.rank <= {MAX_PARTS} THEN any_value(s.series) END,
-                 {combine}, any_value(place_count),
-                 (SELECT count(*) FROM place_values WHERE value < 0)
+                 {combine}, any_value(place_count)
              FROM groups g
              JOIN places p ON g.place IS NOT DISTINCT FROM p.place
              JOIN series s ON g.series IS NOT DISTINCT FROM s.series
@@ -179,14 +185,14 @@ impl Groups {
             combine = measure.combine(),
             weight = measure.weight(),
             shown_place = match spec.kind {
-                ChartKind::Pie => "value > 0",
-                ChartKind::Radial => "value >= 0",
+                ChartKind::Pie => "value <> 0",
+                ChartKind::Radial => "value IS NOT NULL",
                 _ => "true",
             },
             // The rest of a bar chart is usually far larger than its bars and would dwarf them.
             has_other = is_pie,
         );
-        let mut result = Self { groups: Vec::new(), places: 0, negative: 0 };
+        let mut result = Self { groups: Vec::new(), places: 0 };
         let mut statement = connection.prepare(&sql)?;
         let mut rows = statement.query([])?;
         let label = |rank: usize, max: usize, value: Option<String>| {
@@ -200,7 +206,6 @@ impl Groups {
                 value: row.get(4)?,
             });
             result.places = row.get(5)?;
-            result.negative = row.get(6)?;
         }
         Ok(result)
     }
@@ -255,16 +260,18 @@ fn arrange(spec: &ChartSpec, axis: Axis, measure: &Measure, groups: Groups) -> C
     let shown = axis.max_places.map_or(groups.places, |max| groups.places.min(max as u64));
     ChartData {
         axis: axis.kind,
+        series_axis: AxisKind::Names,
+        series_ends: vec![None; series.len()],
+        totals: None,
         series,
         points,
         hidden_values: groups.places - shown,
-        negative_values: if is_round { groups.negative } else { 0 },
         skipped_rows: axis.skipped_rows,
     }
 }
 
 /// By name, then empty, then the rest.
-fn sort_key(label: &Label) -> (u8, Option<String>) {
+pub fn sort_key(label: &Label) -> (u8, Option<String>) {
     match label {
         Label::Value { value: Some(value) } => (0, Some(value.to_lowercase())),
         Label::Value { value: None } => (1, None),
@@ -289,6 +296,9 @@ mod tests {
             aggregate,
             y: y.map(Into::into),
             category: None,
+            category_grain: None,
+            across: None,
+            totals: false,
             filters: Vec::new(),
             columns: Vec::new(),
             summaries: Vec::new(),
@@ -442,26 +452,24 @@ mod tests {
     }
 
     #[test]
-    fn pies_leave_out_what_is_not_a_part() {
-        let (state, _dir) =
-            state("CREATE TABLE t AS SELECT * FROM (VALUES ('a', 5), ('b', -2), ('c', 0)) v(x, y)");
+    fn slices_and_rings_can_be_below_zero() {
+        let (state, _dir) = state(
+            "CREATE TABLE t AS SELECT * FROM (VALUES ('a', 5), ('b', -9), ('c', 0), ('d', NULL)) v(x, y)",
+        );
         let mut pie = spec(ChartKind::Pie, "x", Aggregate::Sum, Some("y"));
         let result = data(&state, &pie).unwrap();
-        assert_eq!((lines(&result), result.negative_values), (vec!["a: 5".into()], 1));
+        assert_eq!(lines(&result), ["b: -9", "a: 5"]);
         pie.aggregate = Aggregate::Average;
         assert!(matches!(data(&state, &pie), Err(AppError::Invalid(_))));
 
         // A ring of zero length is still a value, and rings do not have to add up to anything.
         pie.kind = ChartKind::Radial;
         let result = data(&state, &pie).unwrap();
-        assert_eq!(
-            (lines(&result), result.negative_values),
-            (vec!["a: 5".into(), "c: 0".into()], 1)
-        );
+        assert_eq!(lines(&result), ["b: -9", "a: 5", "c: 0"]);
     }
 
     #[test]
-    fn rings_show_only_the_highest_values() {
+    fn rings_show_only_the_largest_values() {
         let (state, _dir) = state("CREATE TABLE t AS SELECT range % 20 AS n FROM range(100)");
         let result =
             data(&state, &spec(ChartKind::Radial, "n", Aggregate::Sum, Some("n"))).unwrap();
@@ -488,6 +496,100 @@ mod tests {
         assert_eq!(value(Aggregate::Median, &nowhere), None);
         let bars = spec(ChartKind::Bar, "place", Aggregate::Median, Some("value"));
         assert!(matches!(data(&state, &bars), Err(AppError::Invalid(_))));
+    }
+
+    #[test]
+    fn a_card_can_combine_periods_and_groups() {
+        let (state, _dir) = state(
+            "CREATE TABLE t (day DATE, shop VARCHAR, n DOUBLE);
+             INSERT INTO t VALUES ('2024-12-31', 'Rome', 1000), ('2025-01-01', 'Rome', 1),
+                 ('2025-01-31', 'Oslo', 3), ('2025-04-01', 'Rome', 8), (NULL, 'Oslo', 50),
+                 ('2025-04-02', '', 100), ('2026-01-01', 'Oslo', 7000)",
+        );
+        let mut card = spec(ChartKind::Card, "day", Aggregate::Sum, Some("n"));
+        card.grain = Some(Grain::Month);
+        card.across = Some(Aggregate::Average);
+        card.filters = vec![filter("day", Operator::During, "2025")];
+        let read = |spec: &ChartSpec| {
+            let result = data(&state, spec).unwrap();
+            (result.points[0].values[0], result.skipped_rows)
+        };
+        // January 4, nothing in February and March, April 108.
+        assert_eq!(read(&card), (Some(28.0), 0));
+        card.across = Some(Aggregate::Median);
+        assert_eq!(read(&card).0, Some(2.0));
+        card.across = Some(Aggregate::Min);
+        assert_eq!(read(&card).0, Some(0.0));
+        // A month without rows has no average.
+        card.aggregate = Aggregate::Average;
+        assert_eq!(read(&card).0, Some(2.0));
+        card.filters.clear();
+        assert_eq!(read(&card), (Some(2.0), 1));
+        card.filters = vec![filter("day", Operator::During, "1999-Q1|1998")];
+        assert_eq!(read(&card), (None, 0));
+
+        card = spec(ChartKind::Card, "shop", Aggregate::Count, None);
+        card.across = Some(Aggregate::Average);
+        assert_eq!(read(&card), (Some(3.0), 1));
+
+        card = spec(ChartKind::Card, "day", Aggregate::Count, None);
+        card.across = Some(Aggregate::Max);
+        card.filters = vec![filter("shop", Operator::During, "2025")];
+        assert!(matches!(data(&state, &card), Err(AppError::Invalid(_))));
+    }
+
+    #[test]
+    fn a_matrix_has_rows_columns_and_totals() {
+        let (state, _dir) = state(
+            "CREATE TABLE t (day DATE, shop VARCHAR, n DOUBLE);
+             INSERT INTO t VALUES ('2025-01-05', 'Rome', 1), ('2025-01-06', 'Rome', 3),
+                 ('2025-03-01', 'Rome', -8), ('2025-03-02', 'Oslo', 100), ('2025-03-02', NULL, 5),
+                 (NULL, 'Oslo', 50)",
+        );
+        let mut table = spec(ChartKind::Matrix, "shop", Aggregate::Sum, Some("n"));
+        table.category = Some("day".into());
+        table.category_grain = Some(Grain::Month);
+        table.totals = true;
+        let result = data(&state, &table).unwrap();
+        assert_eq!(result.series_axis, AxisKind::Time { grain: Grain::Month });
+        assert_eq!(result.series.iter().map(text).collect::<Vec<_>>()[2], "2025-03-01T00:00:00");
+        assert_eq!(result.series_ends[2].as_deref(), Some("2025-04-01T00:00:00"));
+        assert_eq!(lines(&result), ["Oslo: -, -, 100", "Rome: 4, -, -8", "(empty): -, -, 5"]);
+        assert_eq!(result.skipped_rows, 1);
+        let totals = result.totals.unwrap();
+        assert_eq!(totals.points, [Some(100.0), Some(-4.0), Some(5.0)]);
+        assert_eq!(totals.series, [Some(4.0), None, Some(97.0)]);
+        assert_eq!(totals.all, Some(101.0));
+
+        // Totals come from the rows, not from the other cells.
+        table.aggregate = Aggregate::Median;
+        assert_eq!(data(&state, &table).unwrap().totals.unwrap().all, Some(3.0));
+        table.category = None;
+        table.totals = false;
+        let result = data(&state, &table).unwrap();
+        assert_eq!((lines(&result)[0].as_str(), result.totals), ("Oslo: 75", None));
+        table.filters = vec![filter("shop", Operator::Equals, "Bern")];
+        table.totals = true;
+        assert!(data(&state, &table).unwrap().points.is_empty());
+    }
+
+    #[test]
+    fn a_matrix_keeps_the_largest_names() {
+        let (state, _dir) = state(
+            "CREATE TABLE t AS SELECT 'r' || (range % 3000) AS name, 'c' || (range % 75) AS part,
+                 1 AS n FROM range(6000);
+             INSERT INTO t VALUES ('r2999', 'c74', 9)",
+        );
+        let mut table = spec(ChartKind::Matrix, "name", Aggregate::Sum, Some("n"));
+        table.category = Some("part".into());
+        table.totals = true;
+        let result = data(&state, &table).unwrap();
+        assert_eq!((result.points.len(), result.hidden_values), (1000, 2000));
+        assert_eq!((result.series.len(), &result.series[50]), (51, &Label::Other));
+        assert!(result.points.iter().any(|point| text(&point.x) == "r2999"));
+        let totals = result.totals.unwrap();
+        assert_eq!(totals.series.iter().flatten().sum::<f64>(), 6009.0);
+        assert_eq!(totals.all, Some(6009.0));
     }
 
     #[test]

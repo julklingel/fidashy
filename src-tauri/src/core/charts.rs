@@ -17,15 +17,27 @@ use super::filters::{Filter, Operator};
 pub struct ChartSpec {
     pub kind: ChartKind,
     pub table: String,
-    /// Column of the x axis, or of the slices of a pie. Empty for cards and tables.
+    /// Column of the x axis, of the slices of a pie, or of the rows of a matrix. Empty for tables,
+    /// and for cards that combine all rows at once.
     pub x: String,
     /// How finely dates on the x axis are grouped. Fits the data if missing.
     pub grain: Option<Grain>,
     pub aggregate: Aggregate,
     /// Column that is aggregated. Only counting rows works without one.
     pub y: Option<String>,
-    /// Column that splits each x value, into the parts of a stacked bar or into several lines.
+    /// Column that splits each x value, into the parts of a stacked bar or into several lines, or the columns of a
+    /// matrix.
     pub category: Option<String>,
+    /// How finely dates are grouped in the columns of a matrix. Fits the data if missing.
+    #[serde(default)]
+    pub category_grain: Option<Grain>,
+    /// How a card combines the values that `aggregate` gives for each x value, like the average of
+    /// the totals per month.
+    #[serde(default)]
+    pub across: Option<Aggregate>,
+    /// Whether a matrix ends with totals.
+    #[serde(default)]
+    pub totals: bool,
     /// The chart only uses rows that fit all of them.
     #[serde(default)]
     pub filters: Vec<Filter>,
@@ -60,6 +72,8 @@ pub enum ChartKind {
     Card,
     /// The rows themselves, with summaries at the end.
     Table,
+    /// A value for each pair of an x value and a category.
+    Matrix,
 }
 
 impl ChartKind {
@@ -76,7 +90,7 @@ pub enum Aggregate {
     Count,
     Sum,
     Average,
-    /// Only for cards and tables, because groups cannot be combined into one.
+    /// Only for cards, tables and matrices, because groups cannot be combined into one.
     Median,
     Min,
     Max,
@@ -101,12 +115,15 @@ pub enum Grain {
 pub fn table_renamed(connection: &Connection, from: &str, to: &str) -> AppResult<()> {
     connection
         .execute("UPDATE dashboards.charts SET table_name = ? WHERE table_name = ?", [to, from])?;
-    // A deleted table may have left filters under the new name.
-    connection.execute("DELETE FROM dashboards.table_filters WHERE table_name = ?", [to])?;
-    connection.execute(
-        "UPDATE dashboards.table_filters SET table_name = ? WHERE table_name = ?",
-        [to, from],
-    )?;
+    for choices in ["table_filters", "date_columns"] {
+        // A deleted table may have left some under the new name.
+        connection
+            .execute(&format!("DELETE FROM dashboards.{choices} WHERE table_name = ?"), [to])?;
+        connection.execute(
+            &format!("UPDATE dashboards.{choices} SET table_name = ? WHERE table_name = ?"),
+            [to, from],
+        )?;
+    }
     Ok(())
 }
 
@@ -119,6 +136,11 @@ pub fn column_renamed(connection: &Connection, table: &str, from: &str, to: &str
             [to, table, from],
         )?;
     }
+    connection.execute(
+        "UPDATE dashboards.date_columns SET column_name = ?
+         WHERE table_name = ? AND column_name = ?",
+        [to, table, from],
+    )?;
     change_saved(connection, "charts", "columns", table, |column: &mut ShownColumn| {
         rename(&mut column.name, from, to)
     })?;
@@ -225,7 +247,7 @@ mod tests {
                 .execute(
                     "INSERT INTO dashboards.charts
                      VALUES (?, 'd', '', 'bar', ?, 'x', NULL, 'count', NULL, NULL, 0, 0, 6, 6, '[]',
-                         '[]', '[]')",
+                         '[]', '[]', NULL, NULL, false)",
                     [table, table],
                 )
                 .unwrap();
@@ -258,11 +280,19 @@ mod tests {
             .execute_batch(
                 r#"INSERT INTO dashboards.charts
                    SELECT name, 'd', '', 'table', name, '', NULL, 'count', NULL, NULL, 0, 0, 6, 6,
-                       '[]', '[{"name":"a","summarized":true},{"name":"b","summarized":false}]', '[]'
+                       '[]', '[{"name":"a","summarized":true},{"name":"b","summarized":false}]', '[]',
+                       NULL, NULL, false
                    FROM (VALUES ('orders'), ('stores')) tables(name)"#,
             )
             .unwrap();
+        connection
+            .execute_batch("INSERT INTO dashboards.date_columns VALUES ('d', 'orders', 'a')")
+            .unwrap();
         column_renamed(&connection, "orders", "a", "it's").unwrap();
+        assert_eq!(
+            testing::rows(&state, "SELECT column_name FROM dashboards.date_columns"),
+            [[Some("it's".into())]]
+        );
         assert_eq!(
             testing::rows(&state, "SELECT columns FROM dashboards.charts ORDER BY id"),
             [
@@ -283,6 +313,9 @@ mod tests {
                 "ALTER TABLE dashboards.charts DROP COLUMN filters;
                  ALTER TABLE dashboards.charts DROP COLUMN columns;
                  ALTER TABLE dashboards.charts DROP COLUMN summaries;
+                 ALTER TABLE dashboards.charts DROP COLUMN category_grain;
+                 ALTER TABLE dashboards.charts DROP COLUMN across;
+                 ALTER TABLE dashboards.charts DROP COLUMN totals;
                  INSERT INTO dashboards.charts
                  VALUES ('c', 'd', '', 'bar', 't', 'x', NULL, 'count', NULL, NULL, 0, 0, 6, 6)",
             )
@@ -290,10 +323,10 @@ mod tests {
         drop(state);
         let path = dir.path().join(crate::DATABASE_FILE);
         let added = |database: &Database| -> String {
-            let sql = "SELECT filters || columns || summaries FROM dashboards.charts";
+            let sql = "SELECT filters || columns || summaries || totals FROM dashboards.charts";
             database.reader().unwrap().query_row(sql, [], |row| row.get(0)).unwrap()
         };
-        assert_eq!(added(&Database::open(&path).unwrap()), "[][][]");
-        assert_eq!(added(&Database::open(&path).unwrap()), "[][][]");
+        assert_eq!(added(&Database::open(&path).unwrap()), "[][][]false");
+        assert_eq!(added(&Database::open(&path).unwrap()), "[][][]false");
     }
 }

@@ -2,8 +2,8 @@
 	import type { Snippet } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
 	import type { Chart, ChartPlace } from '#lib/api/index.ts';
+	import { dragInside } from '#lib/drag.ts';
 	import { cn } from '#lib/utils.ts';
-	import { dragInside } from './drag.ts';
 	import { bottom, COLUMNS, move, nudge, resize, sizesOf, type Direction } from './grid.ts';
 
 	const GAP = 12;

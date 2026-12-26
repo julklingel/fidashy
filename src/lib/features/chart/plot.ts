@@ -21,6 +21,8 @@ export interface PlotRow {
 	position: number | Date | null;
 	/** Of the slice or ring. */
 	color: string;
+	/** Of the slice. Losses need as much room as gains. */
+	size: number;
 	[series: `s${number}`]: number | null;
 }
 
@@ -40,11 +42,14 @@ export const VALUE_TICKS = 5;
 
 const OTHER = 'var(--chart-other)';
 
-/** Slices are shades between two greens, spread as far as their number allows. */
-function sliceColor(index: number, slices: number): string {
+/**
+ * Slices are shades between two greens, spread as far as their number allows. Those below zero are
+ * red.
+ */
+const shades = (name: 'slice' | 'loss') => (index: number, slices: number) => {
 	const share = slices > 1 ? Math.round((index / (slices - 1)) * 100) : 0;
-	return `color-mix(in oklch, var(--chart-slice-first), var(--chart-slice-last) ${share}%)`;
-}
+	return `color-mix(in oklch, var(--chart-${name}-first), var(--chart-${name}-last) ${share}%)`;
+};
 
 export interface LegendItem {
 	key: string;
@@ -55,13 +60,13 @@ export interface LegendItem {
 
 /** The slices with their share of the whole, since similar greens are hard to match by eye. */
 export function pieLegend({ rows }: Plot): LegendItem[] {
-	const total = rows.reduce((sum, row) => sum + (row.s0 ?? 0), 0);
-	return rows.map((row) => ({
-		key: row.key,
-		label: row.label,
-		color: row.color,
-		detail: formatShare((row.s0 ?? 0) / total)
-	}));
+	const total = rows.reduce((sum, row) => sum + row.size, 0);
+	const hasLosses = rows.some(({ s0 }) => (s0 ?? 0) < 0);
+	return rows.map(({ key, label, color, size, s0 }) => {
+		const share = formatShare(size / total);
+		// A share alone would not say which way it goes.
+		return { key, label, color, detail: hasLosses ? `${formatValue(s0 ?? 0)} · ${share}` : share };
+	});
 }
 
 /** The rings with their values, since they have no axis to read them from. */
@@ -92,7 +97,10 @@ const keyOf = (label: ChartLabel) => JSON.stringify(label.type === 'other' ? {} 
  */
 export function arrangeLike(data: ChartData, base: ChartData): ChartData {
 	if (data === base) return data;
-	const series = orderLike(data.series, base.series);
+	const series =
+		data.seriesAxis.type === 'names'
+			? orderLike(data.series, base.series)
+			: data.series.map((_, index) => index);
 	const points =
 		data.axis.type === 'names'
 			? orderLike(
@@ -103,6 +111,12 @@ export function arrangeLike(data: ChartData, base: ChartData): ChartData {
 	return {
 		...data,
 		series: pick(data.series, series),
+		seriesEnds: pick(data.seriesEnds, series),
+		totals: data.totals && {
+			...data.totals,
+			points: pick(data.totals.points, points),
+			series: pick(data.totals.series, series)
+		},
 		points: pick(data.points, points).map((point) => ({
 			...point,
 			values: pick(point.values, series)
@@ -140,10 +154,9 @@ export function toPlot(data: ChartData, valueName: string, base = data): Plot {
 	const tick = tickFormatter(data);
 	// The fixed order in `app.css`.
 	const seriesColor = painter(base.series, (index) => `var(--chart-${index + 1})`);
-	const pointColor = painter(
-		base.points.map(({ x }) => x),
-		sliceColor
-	);
+	const names = base.points.map(({ x }) => x);
+	const gain = painter(names, shades('slice'));
+	const loss = painter(names, shades('loss'));
 	return {
 		series: data.series.map((label, index) => ({
 			key: `s${index}`,
@@ -151,12 +164,14 @@ export function toPlot(data: ChartData, valueName: string, base = data): Plot {
 			color: seriesColor(label)
 		})),
 		rows: data.points.map(({ x, values }, index) => {
+			const first = values[0] ?? 0;
 			const row: PlotRow = {
 				key: String(index),
 				label: formatLabel(x, data.axis),
 				tick: tick(x),
 				position: null,
-				color: pointColor(x)
+				color: (first < 0 ? loss : gain)(x),
+				size: Math.abs(first)
 			};
 			if (x.type === 'value' && x.value !== null) {
 				if (data.axis.type === 'time') row.position = parseTime(x.value);

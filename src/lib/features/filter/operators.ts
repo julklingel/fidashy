@@ -1,4 +1,5 @@
 import type { Column, ColumnType, Filter, FilterOperator, Table } from '#lib/api/index.ts';
+import { describePeriod, isTime } from './periods.ts';
 
 /** What filters have to know about a table. */
 export type FilterTable = Pick<Table, 'name' | 'columns'>;
@@ -10,6 +11,7 @@ export const operatorLabels: Record<FilterOperator, string> = {
 	greaterThan: 'is more than',
 	lessThan: 'is less than',
 	atLeast: 'is at least',
+	during: 'is in',
 	isEmpty: 'is empty',
 	isNotEmpty: 'is not empty'
 };
@@ -24,12 +26,20 @@ const dateLabels: Partial<Record<FilterOperator, string>> = {
 export function operatorsFor(type: ColumnType): FilterOperator[] {
 	if (type === 'boolean') return ['equals', 'isEmpty', 'isNotEmpty'];
 	if (type === 'text') return ['contains', 'equals', 'notEquals', 'isEmpty', 'isNotEmpty'];
-	return ['equals', 'notEquals', 'greaterThan', 'lessThan', 'contains', 'isEmpty', 'isNotEmpty'];
+	const inOrder: FilterOperator[] = [
+		'equals',
+		'notEquals',
+		'greaterThan',
+		'lessThan',
+		'contains',
+		'isEmpty',
+		'isNotEmpty'
+	];
+	return isTime({ type }) ? ['during', ...inOrder] : inOrder;
 }
 
 export function operatorLabel(operator: FilterOperator, type: ColumnType): string {
-	const isDate = type === 'date' || type === 'timestamp';
-	return (isDate && dateLabels[operator]) || operatorLabels[operator];
+	return (isTime({ type }) && dateLabels[operator]) || operatorLabels[operator];
 }
 
 export const needsValue = (operator: FilterOperator) =>
@@ -44,5 +54,6 @@ export const orList = (values: string[]) => lists.format(values);
 export function describeFilter({ column, operator, values }: Filter, columns: Column[]): string {
 	const type = columns.find((other) => other.name === column)?.type ?? 'text';
 	const label = `${column} ${operatorLabel(operator, type)}`;
-	return needsValue(operator) ? `${label} ${orList(values)}` : label;
+	if (!needsValue(operator)) return label;
+	return `${label} ${orList(operator === 'during' ? values.map(describePeriod) : values)}`;
 }

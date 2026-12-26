@@ -8,7 +8,7 @@ type Size = Pick<Place, 'width' | 'height'>;
 /** The smallest size of a card, and the one it starts with. A single number needs little room. */
 export function sizesOf(kind: ChartKind): { min: Size; start: Size } {
 	if (kind === 'card') return { min: { width: 2, height: 3 }, start: { width: 3, height: 3 } };
-	const start = { width: kind === 'table' ? 8 : 6, height: 6 };
+	const start = { width: kind === 'table' || kind === 'matrix' ? 8 : 6, height: 6 };
 	return { min: { width: 3, height: 4 }, start };
 }
 

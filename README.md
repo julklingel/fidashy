@@ -125,10 +125,16 @@ a row.
 - Tables, charts and dashboards share their filters: `core/filters.rs` turns them into SQL, and
   `features/filter` has the form. For columns with up to 50 values, `filter` finds the values to choose
   from.
-- Cards and tables are charts as well, so filters, focus and storage work the same for them. A card gets
-  its number, and a table the rows at its end, from `chart/totals.rs`. The other rows of a table come from
-  `browse`, page by page. Only they can have a median: groups are combined again for “Other”, and a median
-  of medians would be wrong.
+- Cards, tables and matrices are charts as well, so filters, focus and storage work the same for them.
+  `chart/card.rs` finds the number of a card, which can also combine a number per month or per shop.
+  `chart/totals.rs` has the rows at the end of a table, and the other rows come from `browse`, page by
+  page. `chart/matrix.rs` reads the cells and totals of a matrix. Only these three can have a median:
+  other charts combine groups again for “Other”, and a median of medians would be wrong.
+- Periods such as `2025-Q1` or `lastMonth` are filters like all others (`core/periods.rs`), and relative
+  ones follow today's date. The date slice of a dashboard becomes such a filter for each chart
+  (`Board.limitsOf`). It uses the first column with dates unless the user chose another one. A chart
+  with a period of its own keeps that instead.
+- Pies and rings also show values below zero, sized by their amount and in red.
 - `ChartKind` lists everything that a dashboard can show. A new kind needs its limits in `chart/axis.rs`, its
   rules in `features/chart/spec.ts`, and a component that `ChartPlot` or `ChartView` draws.
 - The filters of a dashboard belong to one table each. The interface adds them to the `ChartSpec` of

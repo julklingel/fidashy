@@ -8,8 +8,9 @@
 	let { round = false }: { round?: boolean } = $props();
 
 	const chart = getChartContext();
+	const row = $derived(chart.tooltip.data as PlotRow | null);
 	/** Full name of the point under the pointer. */
-	const label = $derived((chart.tooltip.data as PlotRow | null)?.label ?? '');
+	const label = $derived(row?.label ?? '');
 </script>
 
 <Chart.Tooltip hideLabel={round} labelFormatter={() => label}>
@@ -21,7 +22,9 @@
 				aria-hidden="true"
 			></span>
 			<span class="max-w-48 truncate text-muted-foreground">{round ? label : name}</span>
-			<span class="ml-auto font-mono font-medium tabular-nums">{formatValue(value)}</span>
+			<span class="ml-auto font-mono font-medium tabular-nums">
+				{formatValue(round ? (row?.s0 ?? 0) : value)}
+			</span>
 		{/if}
 	{/snippet}
 </Chart.Tooltip>

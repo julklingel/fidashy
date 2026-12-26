@@ -77,7 +77,7 @@
 	{/snippet}
 </PageHeader>
 
-<DashboardFilters {board} />
+<DashboardFilters {board} {attempt} />
 
 <div class="min-h-0 flex-1 overflow-y-auto p-4" bind:this={scroller}>
 	{#if board.error}
@@ -115,7 +115,7 @@
 			{#snippet card(chart, drag, onmovekey)}
 				<ChartCard
 					{chart}
-					filters={board.filtersOf(chart.spec.table)}
+					filters={board.limitsOf(chart.spec, catalog.get(chart.spec.table))}
 					focus={spotlight.on(chart)}
 					selected={spotlight.selected(chart)}
 					{drag}
@@ -135,7 +135,7 @@
 {#if editing}
 	<ChartDialog
 		content={editing === 'new' ? undefined : editing}
-		filtersOf={(table) => board.filtersOf(table)}
+		limitsOf={(spec) => board.limitsOf(spec, catalog.get(spec.table))}
 		onsave={save}
 		onclose={() => (editing = null)}
 	/>

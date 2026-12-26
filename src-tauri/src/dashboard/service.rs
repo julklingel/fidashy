@@ -4,11 +4,14 @@ use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::model::{Chart, ChartContent, ChartPlace, Dashboard, Place, TableFilters};
+use super::model::{
+    Chart, ChartContent, ChartPlace, Dashboard, DateColumn, DateSlice, Place, TableFilters,
+};
 use crate::core::AppState;
 use crate::core::charts::ChartSpec;
 use crate::core::error::{AppError, AppResult};
 use crate::core::filters::{self, Filter};
+use crate::core::periods::Period;
 
 const MAX_NAME_LENGTH: usize = 120;
 
@@ -25,7 +28,8 @@ pub fn create(state: &AppState, name: &str) -> AppResult<Dashboard> {
     let connection = state.db.writer();
     let id = Uuid::new_v4().to_string();
     let name = available_name(&connection, &id, name)?.to_string();
-    connection.execute("INSERT INTO dashboards.dashboards VALUES (?, ?)", [&id, &name])?;
+    connection
+        .execute("INSERT INTO dashboards.dashboards (id, name) VALUES (?, ?)", [&id, &name])?;
     Ok(Dashboard { id, name })
 }
 
@@ -42,6 +46,7 @@ pub fn delete(state: &AppState, id: &str) -> AppResult<()> {
     let transaction = connection.transaction()?;
     transaction.execute("DELETE FROM dashboards.charts WHERE dashboard_id = ?", [id])?;
     transaction.execute("DELETE FROM dashboards.table_filters WHERE dashboard_id = ?", [id])?;
+    transaction.execute("DELETE FROM dashboards.date_columns WHERE dashboard_id = ?", [id])?;
     transaction.execute("DELETE FROM dashboards.dashboards WHERE id = ?", [id])?;
     transaction.commit()?;
     Ok(())
@@ -85,13 +90,57 @@ pub fn set_filters(
     Ok(())
 }
 
+pub fn date_slice(state: &AppState, dashboard_id: &str) -> AppResult<DateSlice> {
+    let connection = state.db.reader()?;
+    ensure_exists(&connection, dashboard_id)?;
+    let period = connection.query_row(
+        "SELECT period FROM dashboards.dashboards WHERE id = ?",
+        [dashboard_id],
+        |row| row.get(0),
+    )?;
+    let columns = connection
+        .prepare(
+            "SELECT table_name, column_name FROM dashboards.date_columns
+             WHERE dashboard_id = ? ORDER BY table_name",
+        )?
+        .query_map([dashboard_id], |row| {
+            Ok(DateColumn { table: row.get(0)?, column: row.get(1)? })
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(DateSlice { period, columns })
+}
+
+pub fn set_date_slice(state: &AppState, dashboard_id: &str, slice: &DateSlice) -> AppResult<()> {
+    if slice.period.as_deref().is_some_and(|period| Period::read(period).is_none()) {
+        return Err(AppError::invalid("Choose a period."));
+    }
+    let mut connection = state.db.writer();
+    let transaction = connection.transaction()?;
+    ensure_exists(&transaction, dashboard_id)?;
+    transaction.execute(
+        "UPDATE dashboards.dashboards SET period = ? WHERE id = ?",
+        params![slice.period, dashboard_id],
+    )?;
+    transaction
+        .execute("DELETE FROM dashboards.date_columns WHERE dashboard_id = ?", [dashboard_id])?;
+    for DateColumn { table, column } in &slice.columns {
+        transaction.execute(
+            "INSERT INTO dashboards.date_columns VALUES (?, ?, ?)",
+            [dashboard_id, table, column],
+        )?;
+    }
+    transaction.commit()?;
+    Ok(())
+}
+
 pub fn list_charts(state: &AppState, dashboard_id: &str) -> AppResult<Vec<Chart>> {
     let connection = state.db.reader()?;
     ensure_exists(&connection, dashboard_id)?;
     Ok(connection
         .prepare(
             "SELECT id, title, kind, table_name, x_column, grain, aggregate, y_column,
-                 category_column, filters, x, y, width, height, columns, summaries
+                 category_column, filters, x, y, width, height, columns, summaries,
+                 category_grain, across, totals
              FROM dashboards.charts WHERE dashboard_id = ? ORDER BY y, x",
         )?
         .query_map([dashboard_id], read_chart)?
@@ -110,7 +159,7 @@ pub fn create_chart(
     let ChartContent { title, spec } = &content;
     connection.execute(
         "INSERT INTO dashboards.charts
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         params![
             id,
             dashboard_id,
@@ -129,6 +178,9 @@ pub fn create_chart(
             to_json(&spec.filters),
             to_json(&spec.columns),
             to_json(&spec.summaries),
+            spec.category_grain.as_ref().map(to_text),
+            spec.across.as_ref().map(to_text),
+            spec.totals,
         ],
     )?;
     Ok(Chart { id, content, place })
@@ -139,7 +191,7 @@ pub fn update_chart(state: &AppState, id: &str, content: &ChartContent) -> AppRe
     let changed = state.db.writer().execute(
         "UPDATE dashboards.charts SET title = ?, kind = ?, table_name = ?, x_column = ?,
              grain = ?, aggregate = ?, y_column = ?, category_column = ?, filters = ?,
-             columns = ?, summaries = ?
+             columns = ?, summaries = ?, category_grain = ?, across = ?, totals = ?
          WHERE id = ?",
         params![
             title.trim(),
@@ -153,6 +205,9 @@ pub fn update_chart(state: &AppState, id: &str, content: &ChartContent) -> AppRe
             to_json(&spec.filters),
             to_json(&spec.columns),
             to_json(&spec.summaries),
+            spec.category_grain.as_ref().map(to_text),
+            spec.across.as_ref().map(to_text),
+            spec.totals,
             id,
         ],
     )?;
@@ -191,6 +246,9 @@ fn read_chart(row: &Row<'_>) -> duckdb::Result<Chart> {
         filters: read_filters(row, 9)?,
         columns: from_json(row, 14)?,
         summaries: from_json(row, 15)?,
+        category_grain: from_text(row, 16)?,
+        across: from_text(row, 17)?,
+        totals: row.get(18)?,
     };
     Ok(Chart {
         id: row.get(0)?,
@@ -286,6 +344,9 @@ mod tests {
             aggregate: Aggregate::Sum,
             y: Some("price".into()),
             category: None,
+            category_grain: None,
+            across: None,
+            totals: false,
             filters: Vec::new(),
             columns: Vec::new(),
             summaries: Vec::new(),
@@ -340,6 +401,25 @@ mod tests {
     }
 
     #[test]
+    fn a_dashboard_keeps_its_date_slice() {
+        let (state, _dir) = testing::state();
+        let id = create(&state, "Sales").unwrap().id;
+        assert_eq!(date_slice(&state, &id).unwrap(), DateSlice::default());
+        let columns = vec![DateColumn { table: "orders".into(), column: "paid".into() }];
+        let mut slice = DateSlice { period: Some("lastYear".into()), columns };
+        set_date_slice(&state, &id, &slice).unwrap();
+        slice.period = Some("2025-Q1".into());
+        set_date_slice(&state, &id, &slice).unwrap();
+        assert_eq!(date_slice(&state, &id).unwrap(), slice);
+        slice.period = Some("soon".into());
+        assert!(set_date_slice(&state, &id, &slice).is_err());
+        assert!(set_date_slice(&state, "gone", &DateSlice::default()).is_err());
+        delete(&state, &id).unwrap();
+        let left = testing::rows(&state, "SELECT table_name FROM dashboards.date_columns");
+        assert!(left.is_empty());
+    }
+
+    #[test]
     fn charts_keep_what_was_saved() {
         let (state, _dir) = testing::state();
         let id = create(&state, "Sales").unwrap().id;
@@ -356,6 +436,9 @@ mod tests {
         changed.spec.kind = ChartKind::Line;
         changed.spec.grain = None;
         changed.spec.category = Some("store".into());
+        changed.spec.category_grain = Some(Grain::Week);
+        changed.spec.across = Some(Aggregate::Average);
+        changed.spec.totals = true;
         changed.spec.filters = vec![Filter {
             column: "it's \"odd\"".into(),
             operator: Operator::NotEquals,

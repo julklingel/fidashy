@@ -6,7 +6,9 @@
 	import { underPointer } from './pointer.ts';
 
 	/** The largest value leaves a quarter open, so that its end is easy to see. */
-	const RANGE: [number, number] = [0, 270];
+	const RANGE = 270;
+	/** With values below zero, rings go both ways from the top and leave a gap at the bottom. */
+	const HALF_RANGE = 160;
 	/** The part of the radius that stays empty in the middle, and between two rings. */
 	const HOLE = 0.25;
 	const GAP = 0.2;
@@ -31,7 +33,10 @@
 		});
 	});
 	// Rings without any length still need a scale.
-	const longest = $derived(Math.max(...plot.rows.map(({ s0 }) => s0 ?? 0)) || 1);
+	const longest = $derived(Math.max(...plot.rows.map(({ size }) => size)) || 1);
+	const bothWays = $derived(plot.rows.some(({ s0 }) => (s0 ?? 0) < 0));
+	const range = $derived(bothWays ? HALF_RANGE : RANGE);
+	const radians = (degrees: number) => (degrees * Math.PI) / 180;
 
 	export function pointAt(event: MouseEvent): PointRef | null {
 		const hit = underPointer(chart, event);
@@ -44,7 +49,9 @@
 	key="key"
 	label="label"
 	value="s0"
-	range={RANGE}
+	range={[0, range]}
+	trackStartAngle={bothWays ? radians(-range) : undefined}
+	trackEndAngle={radians(range)}
 	maxValue={longest}
 	cornerRadius={3}
 	series={rings}

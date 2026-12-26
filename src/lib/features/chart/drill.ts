@@ -25,13 +25,14 @@ export const pointRows = (spec: ChartSpec, data: ChartData, ref: PointRef): Poin
 /** The filters that find exactly the rows behind a point among the rows of the chart. */
 export function pointFilters(
 	spec: ChartSpec,
-	{ points, series }: ChartData,
+	{ points, series, seriesEnds }: ChartData,
 	ref: PointRef
 ): Filter[] {
 	const point = points[ref.point];
 	const category = ref.series === null ? undefined : series[ref.series];
 	if (!point) return [];
 
+	const end = ref.series === null ? null : (seriesEnds[ref.series] ?? null);
 	const added =
 		point.end !== null && point.x.type === 'value'
 			? between(spec.x, point.x.value ?? '', point.end)
@@ -41,7 +42,11 @@ export function pointFilters(
 					points.map(({ x }) => x)
 				);
 	if (category && spec.category !== null && spec.category !== spec.x) {
-		added.push(...matching(spec.category, category, series));
+		added.push(
+			...(end !== null && category.type === 'value'
+				? between(spec.category, category.value ?? '', end)
+				: matching(spec.category, category, series))
+		);
 	}
 	return added;
 }
@@ -72,10 +77,13 @@ const between = (column: string, start: string, end: string): Filter[] => [
 const readable = (value: string) => value.replace('T00:00:00', '').replace('T', ' ');
 
 /** “Rome, Jan 2024” */
-export function describePoint({ axis, points, series }: ChartData, ref: PointRef): string {
+export function describePoint(
+	{ axis, points, series, seriesAxis }: ChartData,
+	ref: PointRef
+): string {
 	const labels = [formatLabel(points[ref.point]?.x ?? { type: 'other' }, axis)];
 	const category = ref.series === null ? undefined : series[ref.series];
-	if (category) labels.unshift(formatLabel(category));
+	if (category) labels.unshift(formatLabel(category, seriesAxis));
 	return labels.join(', ');
 }
 

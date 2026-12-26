@@ -16,7 +16,7 @@ interface DragHandlers {
 
 /**
  * Reports drags with the mouse, a pen or a finger inside a scroll area. Native drag and drop is no
- * option, because Tauri uses it for files. Buttons inside the element keep working.
+ * option, because Tauri uses it for files. Buttons and labels inside the element keep working.
  */
 export function dragInside(
 	scroller: () => HTMLElement | undefined,
@@ -52,16 +52,18 @@ export function dragInside(
 			const button = (event.target as Element).closest('button');
 			if (button && button !== node) return;
 			start = { pointer: event.pointerId, x: event.clientX, y: event.clientY, scroll: scrolled() };
-			// Without this the pointer leaves small handles before the drag begins.
-			node.setPointerCapture(event.pointerId);
 		}
 
 		function move(event: PointerEvent) {
 			if (event.pointerId !== start?.pointer) return;
+			// The button was released outside before the drag began.
+			if (event.buttons === 0) return finish(oncancel);
 			last = { x: event.clientX, y: event.clientY };
 			if (!dragging) {
 				if (Math.hypot(last.x - start.x, last.y - start.y) < THRESHOLD) return;
 				dragging = true;
+				// Not earlier, because a label inside the element would lose its click.
+				node.setPointerCapture(event.pointerId);
 				onstart();
 				frame = requestAnimationFrame(autoScroll);
 			}
@@ -73,9 +75,16 @@ export function dragInside(
 			if (!dragging) return;
 			dragging = false;
 			cancelAnimationFrame(frame);
+			// The browser sends a click after the drag, which nobody meant.
+			node.addEventListener('click', ignore, { capture: true, once: true });
+			setTimeout(() => node.removeEventListener('click', ignore, { capture: true }));
 			done();
 		}
 
+		const ignore = (click: MouseEvent) => {
+			click.preventDefault();
+			click.stopPropagation();
+		};
 		const up = (event: PointerEvent) => {
 			if (event.pointerId === start?.pointer) finish(onend);
 		};
@@ -87,16 +96,17 @@ export function dragInside(
 		};
 
 		node.addEventListener('pointerdown', down);
-		node.addEventListener('pointermove', move);
-		node.addEventListener('pointerup', up);
-		node.addEventListener('pointercancel', cancel);
+		// The pointer can leave small handles before the drag begins.
+		window.addEventListener('pointermove', move);
+		window.addEventListener('pointerup', up);
+		window.addEventListener('pointercancel', cancel);
 		window.addEventListener('keydown', key);
 		return () => {
 			cancelAnimationFrame(frame);
 			node.removeEventListener('pointerdown', down);
-			node.removeEventListener('pointermove', move);
-			node.removeEventListener('pointerup', up);
-			node.removeEventListener('pointercancel', cancel);
+			window.removeEventListener('pointermove', move);
+			window.removeEventListener('pointerup', up);
+			window.removeEventListener('pointercancel', cancel);
 			window.removeEventListener('keydown', key);
 		};
 	};

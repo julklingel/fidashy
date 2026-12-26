@@ -1,5 +1,6 @@
 import type { ChartAxis, ChartData, ChartLabel, ChartSpec, Grain } from '#lib/api/index.ts';
 import { count, formatCompact } from '#lib/format.ts';
+import { isRound } from './spec.ts';
 
 const decimals = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 const precise = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 3 });
@@ -94,15 +95,16 @@ export function omissions(spec: ChartSpec, data: ChartData): string | null {
 	const names = data.points.length + data.hiddenValues;
 	// The slices of a pie that did not fit are in “Other”.
 	if (data.hiddenValues > 0 && spec.kind !== 'pie') {
-		notes.push(`Shows the ${data.points.length} highest of ${count(names, 'value')}`);
+		const which = isRound(spec.kind) ? 'largest' : 'highest';
+		notes.push(`Shows the ${data.points.length} ${which} of ${count(names, 'value')}`);
 	}
-	if (data.negativeValues > 0) {
-		notes.push(
-			`Leaves out ${count(data.negativeValues, spec.kind === 'pie' ? 'slice' : 'value')} below zero`
-		);
+	if (spec.kind === 'pie' && data.points.some(({ values }) => (values[0] ?? 0) < 0)) {
+		notes.push('Red slices are below zero');
 	}
 	if (data.skippedRows > 0) {
-		notes.push(`Leaves out ${count(data.skippedRows, 'row')} without “${spec.x}”`);
+		const columns = [spec.x, ...(spec.kind === 'matrix' && spec.category ? [spec.category] : [])];
+		const names = columns.map((name) => `“${name}”`).join(' or ');
+		notes.push(`Leaves out ${count(data.skippedRows, 'row')} without ${names}`);
 	}
 	return notes.length > 0 ? `${notes.join('. ')}.` : null;
 }

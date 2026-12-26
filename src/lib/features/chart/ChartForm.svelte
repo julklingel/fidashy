@@ -6,26 +6,33 @@
 	import ChartLineIcon from '@lucide/svelte/icons/chart-line';
 	import ChartPieIcon from '@lucide/svelte/icons/chart-pie';
 	import CircleGaugeIcon from '@lucide/svelte/icons/circle-gauge';
+	import Grid3x3Icon from '@lucide/svelte/icons/grid-3x3';
 	import Link2Icon from '@lucide/svelte/icons/link-2';
 	import Table2Icon from '@lucide/svelte/icons/table-2';
 	import type { Aggregate, ChartKind, ChartSpec, Filter, Grain } from '#lib/api/index.ts';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.ts';
 	import * as Field from '#lib/components/ui/field/index.ts';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.ts';
 	import { useCatalog } from '#lib/features/catalog/catalog.svelte.ts';
 	import ColumnSelect from '#lib/features/catalog/ColumnSelect.svelte';
 	import FilterBar from '#lib/features/filter/FilterBar.svelte';
 	import { checkNew } from '#lib/features/filter/filters.ts';
+	import { timeColumns } from '#lib/features/filter/periods.ts';
+	import PeriodSelect from '#lib/features/filter/PeriodSelect.svelte';
 	import ChoiceSelect from './ChoiceSelect.svelte';
 	import {
+		acrossOptions,
 		aggregates,
 		aggregatesOf,
 		changeKind,
+		describeValue,
 		grains,
 		grainsOf,
 		isAdditive,
 		isRound,
 		normalizeSpec,
 		numericColumns,
+		periodFilter,
 		problems,
 		suggestSpec
 	} from './spec.ts';
@@ -47,7 +54,8 @@
 		{ value: 'pie', label: 'Pie', icon: ChartPieIcon },
 		{ value: 'radial', label: 'Radial', icon: CircleGaugeIcon },
 		{ value: 'card', label: 'Card (KPI)', icon: BinaryIcon },
-		{ value: 'table', label: 'Table', icon: Table2Icon }
+		{ value: 'table', label: 'Table', icon: Table2Icon },
+		{ value: 'matrix', label: 'Matrix', icon: Grid3x3Icon }
 	] satisfies { value: ChartKind; label: string; icon: unknown }[];
 
 	const onAxes = { x: 'X axis', y: 'Y axis', each: 'with the same x value' };
@@ -59,7 +67,8 @@
 		area: onAxes,
 		pie: { x: 'Slices', y: 'Size', each: 'of a slice' },
 		radial: { x: 'Rings', y: 'Length', each: 'of a ring' },
-		card: { x: '', y: 'Number', each: 'that fit the filters' }
+		card: { x: '', y: 'Number', each: 'that fit the filters' },
+		matrix: { x: 'Rows', y: 'Values', each: 'of a cell' }
 	};
 
 	const catalog = useCatalog();
@@ -67,15 +76,27 @@
 	const columns = $derived(table?.columns ?? []);
 	const numbers = $derived(table ? numericColumns(table) : []);
 	const combinations = $derived(aggregatesOf(spec.kind));
-	const periods = $derived(grainsOf(columns.find((column) => column.name === spec.x)));
+	const grainsFor = (name: string | null) =>
+		grainsOf(columns.find((column) => column.name === name));
+	const periods = $derived(grainsFor(spec.x));
+	const dates = $derived(table ? timeColumns(table) : []);
+	const period = $derived(periodFilter(spec));
+	const otherFilters = $derived(spec.filters.filter((filter) => filter !== period));
+	const id = $props.id();
 
 	const change = (changes: Partial<ChartSpec>) =>
 		onchange(normalizeSpec({ ...spec, ...changes }, table));
 
 	async function filter(filters: Filter[]): Promise<string | null> {
 		const error = await checkNew(spec.table, spec.filters, filters);
-		if (error === null) change({ filters });
+		if (error === null) change({ filters: period ? [period, ...filters] : filters });
 		return error;
+	}
+
+	/** Limits the chart to a period of one column, or no longer. */
+	function limit(column: string, value: string | null) {
+		const added: Filter[] = value ? [{ column, operator: 'during', values: [value] }] : [];
+		change({ filters: [...added, ...otherFilters] });
 	}
 
 	function connect(name: string) {
@@ -126,20 +147,7 @@
 			<Field.Field>
 				<Field.Title>{x}</Field.Title>
 				<ColumnSelect {columns} label={x} value={spec.x} onchange={(x) => change({ x })} />
-				{#if periods.length > 0}
-					<ChoiceSelect
-						label="Group dates by"
-						options={[
-							{ value: '', label: 'Group dates automatically' },
-							...periods.map((grain) => ({
-								value: grain,
-								label: `By ${grains[grain].toLowerCase()}`
-							}))
-						]}
-						value={spec.grain ?? ''}
-						onchange={(grain) => change({ grain: (grain || null) as Grain | null })}
-					/>
-				{/if}
+				{@render grouping(periods, spec.grain, (grain) => change({ grain }))}
 			</Field.Field>
 		{/if}
 
@@ -170,7 +178,73 @@
 			</Field.Description>
 		</Field.Field>
 
-		{#if spec.kind !== 'card' && !isRound(spec.kind)}
+		{#if spec.kind === 'card'}
+			<Field.Field>
+				<Field.Title>Per</Field.Title>
+				<ColumnSelect
+					{columns}
+					label="Per"
+					emptyLabel="All rows at once"
+					value={spec.x}
+					onchange={(x) => change({ x })}
+				/>
+				{#if periods.length > 0}
+					<ChoiceSelect
+						label="Length of a period"
+						options={periods.map((grain) => ({ value: grain, label: grains[grain] }))}
+						value={spec.grain ?? ''}
+						onchange={(grain) => change({ grain: grain as Grain })}
+					/>
+				{/if}
+				{#if spec.across}
+					{const place = $derived(spec.grain ?? `“${spec.x}”`)}
+					<ChoiceSelect
+						label="How to combine them"
+						options={acrossOptions.map((value) => ({
+							value,
+							label: `Then the ${aggregates[value].toLowerCase()} of them`
+						}))}
+						value={spec.across}
+						onchange={(across) => change({ across: across as Aggregate })}
+					/>
+					<Field.Description>
+						First works out “{describeValue(spec)}” for each {place}, then shows the {aggregates[
+							spec.across as keyof typeof aggregates
+						].toLowerCase()} of these values.
+						{#if spec.grain && isAdditive(spec)}
+							A {spec.grain} in between without rows counts as zero.
+						{/if}
+					</Field.Description>
+				{:else}
+					<Field.Description>
+						Choose a date for numbers like the average per month, or a name for the average per
+						shop.
+					</Field.Description>
+				{/if}
+			</Field.Field>
+		{:else if spec.kind === 'matrix'}
+			<Field.Field>
+				<Field.Title>Columns</Field.Title>
+				<ColumnSelect
+					{columns}
+					label="Columns"
+					emptyLabel="None"
+					value={spec.category ?? ''}
+					onchange={(category) => change({ category: category || null })}
+				/>
+				{@render grouping(grainsFor(spec.category), spec.categoryGrain, (categoryGrain) =>
+					change({ categoryGrain })
+				)}
+				<Field.Description>Makes a column for each value.</Field.Description>
+			</Field.Field>
+			<Field.Field orientation="horizontal">
+				<Checkbox
+					id="{id}-totals"
+					bind:checked={() => spec.totals, (totals) => change({ totals })}
+				/>
+				<Field.Label for="{id}-totals" class="font-normal">Show totals</Field.Label>
+			</Field.Field>
+		{:else if !isRound(spec.kind)}
 			<Field.Field>
 				<Field.Title>Category</Field.Title>
 				<ColumnSelect
@@ -197,10 +271,34 @@
 		{/if}
 	{/if}
 
+	{#if dates.length > 0}
+		<Field.Field>
+			<Field.Title>Dates</Field.Title>
+			<PeriodSelect
+				class="w-full justify-start"
+				value={period?.values[0] ?? null}
+				onchange={(value) => limit(period?.column ?? dates[0]?.name ?? '', value)}
+			/>
+			{#if period && dates.length > 1}
+				<ColumnSelect
+					columns={dates}
+					label="Dates to limit"
+					value={period.column}
+					onchange={(column) => limit(column, period.values[0] ?? null)}
+				/>
+			{/if}
+			<Field.Description>
+				{period
+					? 'Stays like this when the dashboard shows other dates.'
+					: 'Follows the dates of the dashboard.'}
+			</Field.Description>
+		</Field.Field>
+	{/if}
+
 	{#if table}
 		<Field.Field>
 			<Field.Title>Filters</Field.Title>
-			<FilterBar {table} filters={spec.filters} onchange={filter} />
+			<FilterBar {table} filters={otherFilters} onchange={filter} />
 			{#if problems(spec, table).has('filters')}
 				<Field.Error>Remove the filters on columns that do not exist any more.</Field.Error>
 			{:else}
@@ -209,3 +307,18 @@
 		</Field.Field>
 	{/if}
 </Field.Group>
+
+<!-- How the dates of a column are grouped, if it has any. -->
+{#snippet grouping(periods: Grain[], value: Grain | null, onchange: (grain: Grain | null) => void)}
+	{#if periods.length > 0}
+		<ChoiceSelect
+			label="Group dates by"
+			options={[
+				{ value: '', label: 'Group dates automatically' },
+				...periods.map((grain) => ({ value: grain, label: `By ${grains[grain].toLowerCase()}` }))
+			]}
+			value={value ?? ''}
+			onchange={(grain) => onchange((grain || null) as Grain | null)}
+		/>
+	{/if}
+{/snippet}

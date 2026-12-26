@@ -4,7 +4,7 @@
 use duckdb::Connection;
 
 use super::model::{AxisKind, Label};
-use crate::core::charts::{ChartKind, ChartSpec, Grain};
+use crate::core::charts::{ChartKind, Grain};
 use crate::core::columns::ColumnType;
 use crate::core::database::{TableColumn, quote};
 use crate::core::error::AppResult;
@@ -12,7 +12,6 @@ use crate::core::error::AppResult;
 /// Slices of a pie, rings, and categories of the other charts. The rest becomes “Other”, except for
 /// rings. There are as many colors that people with color blindness can tell apart.
 pub const MAX_PARTS: usize = 7;
-const MAX_NAMES: usize = 30;
 
 const GRAINS: [Grain; 9] = [
     Grain::Minute,
@@ -42,7 +41,12 @@ impl Grain {
         }
     }
 
-    fn interval(self) -> &'static str {
+    /// SQL for the start of the period that a time is in.
+    pub fn bucket(self, value: &str) -> String {
+        format!("date_trunc('{}', CAST({value} AS TIMESTAMP))", self.sql())
+    }
+
+    pub fn interval(self) -> &'static str {
         match self {
             Self::Minute => "1 minute",
             Self::Hour => "1 hour",
@@ -56,7 +60,7 @@ impl Grain {
         }
     }
 
-    fn seconds(self) -> f64 {
+    pub fn seconds(self) -> f64 {
         const DAY: f64 = 86_400.0;
         match self {
             Self::Minute => 60.0,
@@ -72,9 +76,12 @@ impl Grain {
     }
 }
 
-/// How many points fit on the x axis.
-struct Limits {
-    numbers: usize,
+/// How many places fit on an axis.
+#[derive(Clone, Copy)]
+pub struct Limits {
+    names: usize,
+    /// Missing if numbers are treated like names, because there is no axis to order them.
+    numbers: Option<usize>,
     ranges: usize,
     /// When Fidashy chooses how to group dates.
     times: usize,
@@ -83,18 +90,35 @@ struct Limits {
 }
 
 impl Limits {
-    fn of(kind: ChartKind) -> Self {
+    pub fn of(kind: ChartKind) -> Self {
         match kind {
             ChartKind::Bar | ChartKind::HorizontalBar => {
-                Self { numbers: 60, ranges: 30, times: 60, chosen_times: 200 }
+                Self { names: 30, numbers: Some(60), ranges: 30, times: 60, chosen_times: 200 }
             }
             ChartKind::Line | ChartKind::Area => {
-                Self { numbers: 500, ranges: 200, times: 400, chosen_times: 2_000 }
+                Self { names: 30, numbers: Some(500), ranges: 200, times: 400, chosen_times: 2_000 }
             }
-            ChartKind::Pie | ChartKind::Radial | ChartKind::Card | ChartKind::Table => {
-                Self { numbers: 0, ranges: 0, times: MAX_PARTS, chosen_times: MAX_PARTS }
-            }
+            // Rows can be scrolled.
+            ChartKind::Matrix => Self {
+                names: 1_000,
+                numbers: Some(500),
+                ranges: 50,
+                times: 60,
+                chosen_times: 2_000,
+            },
+            ChartKind::Pie | ChartKind::Radial | ChartKind::Card | ChartKind::Table => Self {
+                names: MAX_PARTS,
+                numbers: None,
+                ranges: 0,
+                times: MAX_PARTS,
+                chosen_times: MAX_PARTS,
+            },
         }
+    }
+
+    /// For the columns of a matrix.
+    pub fn columns() -> Self {
+        Self { names: 50, numbers: Some(50), ranges: 20, times: 24, chosen_times: 100 }
     }
 }
 
@@ -122,16 +146,19 @@ impl Axis {
     /// `rows` is the SQL that the chart reads from.
     pub fn of(
         connection: &Connection,
-        spec: &ChartSpec,
+        limits: Limits,
+        grain: Option<Grain>,
         rows: &str,
         column: &TableColumn,
     ) -> AppResult<Self> {
-        match column.kind {
-            ColumnType::Date | ColumnType::Timestamp => time(connection, spec, rows, column),
-            ColumnType::Integer | ColumnType::Decimal if !spec.kind.is_round() => {
-                numbers(connection, spec, rows, column)
+        match (column.kind, limits.numbers) {
+            (ColumnType::Date | ColumnType::Timestamp, _) => {
+                time(connection, limits, grain, rows, column)
             }
-            _ => Ok(names(spec, column)),
+            (ColumnType::Integer | ColumnType::Decimal, Some(max)) => {
+                numbers(connection, max, limits.ranges, rows, column)
+            }
+            _ => Ok(names(limits, column)),
         }
     }
 
@@ -150,13 +177,12 @@ impl Axis {
     }
 }
 
-fn names(spec: &ChartSpec, column: &TableColumn) -> Axis {
-    let max = if spec.kind.is_round() { MAX_PARTS } else { MAX_NAMES };
+fn names(limits: Limits, column: &TableColumn) -> Axis {
     Axis {
         kind: AxisKind::Names,
         key: name_key(column),
         condition: "true".into(),
-        max_places: Some(max),
+        max_places: Some(limits.names),
         places: None,
         skipped_rows: 0,
     }
@@ -169,11 +195,11 @@ pub fn name_key(column: &TableColumn) -> String {
 
 fn numbers(
     connection: &Connection,
-    spec: &ChartSpec,
+    max_numbers: usize,
+    max_ranges: usize,
     rows: &str,
     column: &TableColumn,
 ) -> AppResult<Axis> {
-    let limits = Limits::of(spec.kind);
     let name = quote(&column.name);
     let value = format!("CAST({name} AS DOUBLE)");
     let condition = format!("isfinite({value})");
@@ -183,7 +209,7 @@ fn numbers(
         &format!(
             "SELECT count(*) FROM
              (SELECT DISTINCT {name} FROM {rows} WHERE {condition} LIMIT {})",
-            limits.numbers + 1
+            max_numbers + 1
         ),
         [],
         |row| row.get(0),
@@ -196,11 +222,11 @@ fn numbers(
         places,
         skipped_rows: extent.skipped_rows,
     };
-    if places <= limits.numbers {
+    if places <= max_numbers {
         return Ok(axis(AxisKind::Numbers, name, None));
     }
 
-    let step = range_step((extent.max - extent.min) / limits.ranges as f64);
+    let step = range_step((extent.max - extent.min) / max_ranges as f64);
     let (first, last) = (range_index(step, extent.min), range_index(step, extent.max));
     let ranges = (0..=(last - first) as usize)
         .map(|i| first + i as f64)
@@ -258,18 +284,18 @@ fn range_step(raw: f64) -> f64 {
 
 fn time(
     connection: &Connection,
-    spec: &ChartSpec,
+    limits: Limits,
+    grain: Option<Grain>,
     rows: &str,
     column: &TableColumn,
 ) -> AppResult<Axis> {
-    let limits = Limits::of(spec.kind);
     let name = quote(&column.name);
     let condition = format!("isfinite({name})");
     let extent = Extent::read(connection, rows, &format!("epoch({name})"), &condition)?;
 
     let finest = if column.kind == ColumnType::Date { Grain::Day } else { Grain::Minute };
-    let wanted = spec.grain.unwrap_or(finest).max(finest);
-    let limit = if spec.grain.is_some() { limits.chosen_times } else { limits.times };
+    let wanted = grain.unwrap_or(finest).max(finest);
+    let limit = if grain.is_some() { limits.chosen_times } else { limits.times };
     // A span can touch one more month than it is long. The rest may only be too many centuries.
     let grain = GRAINS
         .into_iter()
@@ -277,7 +303,7 @@ fn time(
         .find(|grain| (extent.max - extent.min) / grain.seconds() + 1.0 < limit as f64)
         .unwrap_or(Grain::Century);
 
-    let bucket = |value: &str| format!("date_trunc('{}', CAST({value} AS TIMESTAMP))", grain.sql());
+    let bucket = |value: &str| grain.bucket(value);
     let text = |value: &str| format!("strftime({value}, '%Y-%m-%dT%H:%M:%S')");
     let places = connection
         .prepare(&format!(
@@ -304,14 +330,15 @@ fn time(
     })
 }
 
-struct Extent {
-    min: f64,
-    max: f64,
-    skipped_rows: u64,
+pub struct Extent {
+    pub min: f64,
+    pub max: f64,
+    /// Rows without a usable value.
+    pub skipped_rows: u64,
 }
 
 impl Extent {
-    fn read(connection: &Connection, rows: &str, value: &str, usable: &str) -> AppResult<Self> {
+    pub fn read(connection: &Connection, rows: &str, value: &str, usable: &str) -> AppResult<Self> {
         // `coalesce`, because empty cells are neither usable nor unusable for SQL.
         let sql = format!(
             "SELECT coalesce(min({value}) FILTER ({usable}), 0),

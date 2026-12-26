@@ -1619,6 +1619,7 @@ dependencies = [
 name = "fidashy"
 version = "0.2.0"
 dependencies = [
+ "chrono",
  "csv",
  "duckdb",
  "encoding_rs",

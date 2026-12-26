@@ -10,6 +10,7 @@ import type {
 } from '#lib/api/index.ts';
 import { columnTypes } from '#lib/features/catalog/column-type.ts';
 import { describeFilter } from '#lib/features/filter/operators.ts';
+import { isTime } from '#lib/features/filter/periods.ts';
 
 export type NumberAggregate = Exclude<Aggregate, 'count'>;
 
@@ -37,8 +38,6 @@ export const grains: Record<Grain, string> = {
 export type ChartTable = Pick<Table, 'name' | 'columns'>;
 
 const isNumeric = (column: Column | undefined) => !!column && columnTypes[column.type].numeric;
-const isTime = (column: Column | undefined) =>
-	column?.type === 'date' || column?.type === 'timestamp';
 
 /** The columns that can be summed up or averaged. */
 export const numericColumns = (table: ChartTable) => table.columns.filter(isNumeric);
@@ -63,12 +62,22 @@ export const isRound = (kind: ChartKind) => kind === 'pie' || kind === 'radial';
 /** Whether there is a point for each value of a column. */
 const hasPoints = (kind: ChartKind) => kind !== 'card' && kind !== 'table';
 
+/** Whether rows are combined at once, so that a median is possible. */
+const hasMedian = (kind: ChartKind) => !hasPoints(kind) || kind === 'matrix';
+
 /** The ways in which rows can be combined. Slices only make sense if they add up to a whole. */
 export function aggregatesOf(kind: ChartKind): NumberAggregate[] {
 	if (kind === 'pie') return ['sum'];
 	const all = Object.keys(aggregates) as NumberAggregate[];
-	return hasPoints(kind) ? all.filter((aggregate) => aggregate !== 'median') : all;
+	return hasMedian(kind) ? all : all.filter((aggregate) => aggregate !== 'median');
 }
+
+/** How a card can combine the values of several months or shops. */
+export const acrossOptions: NumberAggregate[] = ['average', 'median', 'min', 'max'];
+
+/** The filter that the form has a field of its own for. */
+export const periodFilter = ({ filters }: ChartSpec) =>
+	filters.find(({ operator }) => operator === 'during');
 
 /** More columns than this do not fit on a card. The user can still add them. */
 const FIRST_COLUMNS = 8;
@@ -94,15 +103,20 @@ export function suggestSpec(table: ChartTable, kind: ChartKind): ChartSpec {
 	const y =
 		others.find((column) => column.type === 'decimal') ??
 		others.find((column) => column.type === 'integer');
+	const texts = columns.filter((column) => column !== x && column.type === 'text');
+	const category = time !== x && time ? time : texts.find((column) => !looksLikeId(column));
 	return normalizeSpec(
 		{
 			kind,
 			table: table.name,
-			x: x?.name ?? '',
+			x: hasPoints(kind) ? (x?.name ?? '') : '',
 			grain: null,
 			aggregate: y ? 'sum' : 'count',
 			y: y?.name ?? null,
-			category: null,
+			category: (kind === 'matrix' && category?.name) || null,
+			categoryGrain: null,
+			across: null,
+			totals: true,
 			filters: [],
 			columns: columns.slice(0, FIRST_COLUMNS).map(shownColumn),
 			summaries: ['sum']
@@ -122,8 +136,16 @@ export function changeKind(
 	const { filters } = spec;
 	// The rows of a table say nothing about what to combine.
 	if (spec.kind === 'table') return { ...suggestion, filters };
-	const { columns, summaries } = suggestion;
-	return normalizeSpec({ ...spec, kind, x: spec.x || suggestion.x, columns, summaries }, table);
+	const { columns, summaries, totals } = suggestion;
+	const x = kind === 'card' ? '' : spec.x || suggestion.x;
+	let { category } = spec;
+	if (kind === 'matrix') {
+		category ??= [suggestion.category, suggestion.x].find((name) => name !== x) ?? null;
+	} else if (isTime(table.columns.find(({ name }) => name === category))) {
+		// Only a matrix can group the dates of a category. Others would show single days.
+		if (spec.kind === 'matrix') category = null;
+	}
+	return normalizeSpec({ ...spec, kind, x, category, columns, summaries, totals }, table);
 }
 
 /** Adds filters from outside the chart, such as those of its dashboard, unless it has them already. */
@@ -140,7 +162,12 @@ export function withFilters(spec: ChartSpec, filters: Filter[]): ChartSpec {
 export function normalizeSpec(spec: ChartSpec, table: ChartTable | undefined): ChartSpec {
 	const { kind } = spec;
 	const isTable = kind === 'table';
-	const x = table?.columns.find((column) => column.name === spec.x);
+	const isCard = kind === 'card';
+	const isMatrix = kind === 'matrix';
+	const column = (name: string | null) => table?.columns.find((column) => column.name === name);
+	const grain = (name: string | null, grain: Grain | null) =>
+		grain && grainsOf(column(name)).includes(grain) ? grain : null;
+	const x = isTable ? '' : spec.x;
 	const y = isTable ? null : spec.y;
 	const [fallback = 'sum', ...others] = aggregatesOf(kind);
 	const aggregate =
@@ -149,11 +176,15 @@ export function normalizeSpec(spec: ChartSpec, table: ChartTable | undefined): C
 			: fallback;
 	return {
 		...spec,
-		x: hasPoints(kind) ? spec.x : '',
-		grain: hasPoints(kind) && spec.grain && grainsOf(x).includes(spec.grain) ? spec.grain : null,
+		x,
+		// Nobody could tell what a card shows if the periods followed from the data.
+		grain: grain(x, spec.grain) ?? (isCard && isTime(column(x)) ? 'month' : null),
 		aggregate: y === null ? 'count' : aggregate,
 		y,
 		category: hasPoints(kind) && !isRound(kind) ? spec.category : null,
+		categoryGrain: isMatrix ? grain(spec.category, spec.categoryGrain) : null,
+		across: isCard && x ? (spec.across ?? 'average') : null,
+		totals: isMatrix && spec.totals,
 		// Without the table, nobody knows which columns are gone.
 		columns: isTable
 			? spec.columns.filter(
@@ -169,7 +200,7 @@ export function problems(spec: ChartSpec, table: ChartTable | undefined): Set<ke
 	const found = new Set<keyof ChartSpec>();
 	if (!table) return found.add('table');
 	const column = (name: string) => table.columns.find((column) => column.name === name);
-	if (hasPoints(spec.kind) && !column(spec.x)) found.add('x');
+	if ((hasPoints(spec.kind) || spec.x) && !column(spec.x)) found.add('x');
 	if (spec.y !== null && !isNumeric(column(spec.y))) found.add('y');
 	if (spec.category !== null && !column(spec.category)) found.add('category');
 	if (spec.filters.some((filter) => !column(filter.column))) found.add('filters');
@@ -188,7 +219,13 @@ export const describeValue = ({ aggregate, y }: ChartSpec) =>
 /** The title of a chart that got none from the user, like “Total price by shop and year”. */
 export function describeSpec(spec: ChartSpec): string {
 	if (spec.kind === 'table') return `Rows of ${spec.table}`;
-	if (spec.kind === 'card') return describeValue(spec);
+	const value = describeValue(spec);
+	if (spec.kind === 'card') {
+		if (!spec.x || spec.across === null || spec.across === 'count') return value;
+		// “Average of total price per month”
+		const each = `${value.charAt(0).toLowerCase()}${value.slice(1)} per ${spec.grain ?? spec.x}`;
+		return `${aggregates[spec.across]} of ${each}`;
+	}
 	const by = [spec.x, spec.category].filter((name) => name !== null).join(' and ');
-	return `${describeValue(spec)} by ${by}`;
+	return `${value} by ${by}`;
 }

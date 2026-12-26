@@ -113,6 +113,8 @@ pub fn run() {
             dashboard::controller::delete_dashboard,
             dashboard::controller::list_dashboard_filters,
             dashboard::controller::set_dashboard_filters,
+            dashboard::controller::dashboard_date_slice,
+            dashboard::controller::set_dashboard_date_slice,
             dashboard::controller::list_charts,
             dashboard::controller::create_chart,
             dashboard::controller::update_chart,
